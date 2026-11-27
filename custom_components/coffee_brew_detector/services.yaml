@@ -1,0 +1,59 @@
+label_wave:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    drink:
+      example: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+delete_profile:
+  fields:
+    profile:
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+start_recording:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+stop_recording:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    drink:
+      required: true
+      example: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+start_detection:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+stop_detection:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
