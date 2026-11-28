@@ -249,3 +249,11 @@ def test_profile_sensor_says_idle_between_waves(engine):
     assert sensor.extra_state_attributes["last_profile"] is None  # nothing learned yet: unknown
     engine.detect_profile("Cup", drink=True)
     assert sensor.native_value == "waiting_for_idle"
+
+
+def test_recent_profiles_newest_first(engine):
+    names = ["Power up", "Cup", "Power up", None, "Cup", "Cup", "Rinsing off"]
+    for i, name in enumerate(names):
+        engine.waves.append({"id": str(i), "counted": name})
+    assert engine.recent_profiles() == ["Rinsing off", "Cup", "Cup", "Power up", "Cup"]
+    assert engine.recent_profiles(2) == ["Rinsing off", "Cup"]
