@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from datetime import date
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -11,13 +13,21 @@ from homeassistant.util import slugify
 from . import CoffeeConfigEntry
 from .engine import CoffeeEngine
 from .entity import CoffeeEntity
+from .maintenance import TASKS
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     engine = entry.runtime_data
-    async_add_entities([StatusSensor(engine, "status"), ProfileSensor(engine, "profile")])
+    async_add_entities(
+        [
+            StatusSensor(engine, "status"),
+            ProfileSensor(engine, "profile"),
+            *(TaskDateSensor(engine, task, "last_done") for task in TASKS),
+            *(TaskDateSensor(engine, task, "due") for task in TASKS),
+        ]
+    )
     known: dict[str, ProfileCounter] = {}
 
     @callback
@@ -137,3 +147,18 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
             "drinkable": any(p.drink for p in profiles),
             "profiles": {p.name: p.count for p in profiles},
         }
+
+
+class TaskDateSensor(CoffeeEntity, SensorEntity):
+    """<Task> last done / <Task> due, for a maintenance task (filter, descaling)."""
+
+    _attr_device_class = SensorDeviceClass.DATE
+
+    def __init__(self, engine: CoffeeEngine, task: str, which: str) -> None:
+        super().__init__(engine, f"{task}_{which}")
+        self.task, self.which = task, which
+
+    @property
+    def native_value(self) -> date | None:
+        task = self.engine.tasks[self.task]
+        return task.last_done if self.which == "last_done" else task.due

@@ -52,6 +52,42 @@
       },
       "profile": {
         "name": "Profile"
+      },
+      "filter_last_done": {
+        "name": "Filter last done"
+      },
+      "filter_due": {
+        "name": "Filter due"
+      },
+      "descale_last_done": {
+        "name": "Descale last done"
+      },
+      "descale_due": {
+        "name": "Descale due"
+      }
+    },
+    "binary_sensor": {
+      "filter_overdue": {
+        "name": "Filter overdue"
+      },
+      "descale_overdue": {
+        "name": "Descale overdue"
+      }
+    },
+    "button": {
+      "filter_mark_done": {
+        "name": "Filter mark done"
+      },
+      "descale_mark_done": {
+        "name": "Descale mark done"
+      }
+    },
+    "number": {
+      "filter_interval": {
+        "name": "Filter interval"
+      },
+      "descale_interval": {
+        "name": "Descale interval"
       }
     }
   },
@@ -194,6 +230,32 @@
           "name": "Coffee maker",
           "description": "Needed only with more than one coffee maker."
         }
+      }
+    },
+    "mark_done": {
+      "name": "Mark done",
+      "description": "A maintenance task was done: the water filter was replaced, or the machine was descaled. Sets its last done date, and the due date follows from its interval.",
+      "fields": {
+        "task": {
+          "name": "Task",
+          "description": "filter or descale."
+        },
+        "date": {
+          "name": "Date",
+          "description": "When it was done. Leave empty for today."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    }
+  },
+  "selector": {
+    "task": {
+      "options": {
+        "filter": "Water filter replaced",
+        "descale": "Descaled"
       }
     }
   }

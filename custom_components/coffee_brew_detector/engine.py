@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 import time
 
@@ -17,6 +17,7 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_PLUG_HOST,
@@ -42,6 +43,7 @@ from .detector import (
     start_threshold,
     sure_profile,
 )
+from .maintenance import Task, load_tasks
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -115,6 +117,8 @@ class CoffeeEngine:
         self._poll_failures = 0
         self._busy = False
         self.detecting = True
+        self.tasks: dict[str, Task] = load_tasks(None)
+        self._overdue: dict[str, bool] = {}
 
     # ---- listeners -------------------------------------------------------
 
@@ -157,6 +161,8 @@ class CoffeeEngine:
         self.counts_total = stored.get("counts_total", {})
         self.idle_max_w = stored.get("idle_max_w")
         self.current_profile = stored.get("current_profile")
+        self.tasks = load_tasks(stored.get("maintenance"))
+        self._overdue = self._overdue_now()
         if self.waves:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
@@ -224,6 +230,9 @@ class CoffeeEngine:
             return
         now = time.time()
         self._check_timeout(now)
+        if self._overdue_now() != self._overdue:  # a due day came
+            self._overdue = self._overdue_now()
+            self._notify()
         wave = self.detector.flush(now)
         if wave:
             self._handle(wave)
@@ -475,6 +484,28 @@ class CoffeeEngine:
         self._notify()
         return True
 
+    # ---- maintenance (water filter, descaling) -----------------------------
+
+    def _overdue_now(self) -> dict[str, bool]:
+        today = dt_util.now().date()
+        return {name: t.overdue(today) for name, t in self.tasks.items()}
+
+    def mark_done(self, task: str, day: date | None = None) -> dict:
+        """A maintenance task was done (today, or on `day`)."""
+        t = self.tasks[task]
+        t.last_done = dt_util.now().date() if day is None else day
+        self._overdue = self._overdue_now()
+        self._save()
+        self._notify()
+        return {"task": task, "last_done": t.last_done.isoformat(), "due": t.due.isoformat()}
+
+    def set_interval(self, task: str, days: int) -> None:
+        """How many days until a maintenance task is due again."""
+        self.tasks[task].interval_days = days
+        self._overdue = self._overdue_now()
+        self._save()
+        self._notify()
+
     def set_detecting(self, on: bool) -> None:
         """Pause or resume detection. A wave in progress and a record_profile run are dropped on pause."""
         self.detecting = on
@@ -493,6 +524,7 @@ class CoffeeEngine:
             "counts_total": self.counts_total,
             "idle_max_w": self.idle_max_w,
             "current_profile": self.current_profile,
+            "maintenance": {name: t.as_dict() for name, t in self.tasks.items()},
         }
 
     def _save(self) -> None:

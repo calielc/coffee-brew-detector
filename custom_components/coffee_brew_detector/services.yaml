@@ -131,3 +131,22 @@ import_profile:
       selector:
         config_entry:
           integration: coffee_brew_detector
+mark_done:
+  fields:
+    task:
+      required: true
+      example: filter
+      selector:
+        select:
+          options:
+            - filter
+            - descale
+          translation_key: task
+    date:
+      example: "2026-10-02"
+      selector:
+        date:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector

@@ -8,12 +8,14 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
     ATTR_CONFIG_ENTRY,
     ATTR_COUNT,
     ATTR_COUNTER,
+    ATTR_DATE,
     ATTR_DRINK,
     ATTR_KEEP_COUNTER,
     ATTR_MIN_POWER,
@@ -21,20 +23,23 @@ from .const import (
     ATTR_PROFILE_DATA,
     ATTR_REPLACE,
     ATTR_SETTLE_TIME,
+    ATTR_TASK,
     ATTR_TIMEOUT,
     DOMAIN,
     SERVICE_CANCEL_RECORD_PROFILE,
     SERVICE_DELETE_PROFILE,
     SERVICE_EXPORT_PROFILE,
     SERVICE_IMPORT_PROFILE,
+    SERVICE_MARK_DONE,
     SERVICE_RECORD_PROFILE,
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
 )
 from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
+from .maintenance import TASKS
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR]
 
 type CoffeeConfigEntry = ConfigEntry[CoffeeEngine]
 
@@ -57,6 +62,7 @@ RECORD_PROFILE_SCHEMA = vol.Schema(
         **ENTRY,
     }
 )
+MARK_DONE_SCHEMA = vol.Schema({vol.Required(ATTR_TASK): vol.In(list(TASKS)), vol.Optional(ATTR_DATE): cv.date, **ENTRY})
 EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, **ENTRY})
 IMPORT_SCHEMA = vol.Schema(
     {
@@ -132,6 +138,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def mark_done(call: ServiceCall) -> ServiceResponse:
+        day = call.data.get(ATTR_DATE)
+        if day is not None and day > dt_util.now().date():
+            raise ServiceValidationError("The date is in the future")
+        return _engine(hass, call).mark_done(call.data[ATTR_TASK], day)
+
     async def start_detection(call: ServiceCall) -> None:
         _engine(hass, call).set_detecting(True)
 
@@ -151,6 +163,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_IMPORT_PROFILE,
         import_profile,
         schema=IMPORT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    register(
+        DOMAIN,
+        SERVICE_MARK_DONE,
+        mark_done,
+        schema=MARK_DONE_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     register(DOMAIN, SERVICE_START_DETECTION, start_detection, schema=ENTRY_SCHEMA)
