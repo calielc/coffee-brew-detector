@@ -13,6 +13,7 @@ import voluptuous as vol
 from .const import (
     ATTR_CONFIG_ENTRY,
     ATTR_COUNT,
+    ATTR_COUNTER,
     ATTR_DRINK,
     ATTR_KEEP_COUNTER,
     ATTR_MIN_POWER,
@@ -22,18 +23,18 @@ from .const import (
     ATTR_SETTLE_TIME,
     ATTR_TIMEOUT,
     DOMAIN,
-    SERVICE_CANCEL_DETECT_PROFILE,
+    SERVICE_CANCEL_RECORD_PROFILE,
     SERVICE_DELETE_PROFILE,
-    SERVICE_DETECT_PROFILE,
     SERVICE_EXPORT_PROFILE,
     SERVICE_IMPORT_PROFILE,
+    SERVICE_RECORD_PROFILE,
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
 )
 from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR]
 
 type CoffeeConfigEntry = ConfigEntry[CoffeeEngine]
 
@@ -44,13 +45,15 @@ ENTRY = {vol.Optional(ATTR_CONFIG_ENTRY): cv.string}
 
 ENTRY_SCHEMA = vol.Schema(ENTRY)
 SECONDS = vol.All(vol.Coerce(float), vol.Range(min=1, max=3600))
-DETECT_PROFILE_SCHEMA = vol.Schema(
+RECORD_PROFILE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_PROFILE): PROFILE_NAME,
         vol.Required(ATTR_DRINK): cv.boolean,
         vol.Optional(ATTR_TIMEOUT, default=DEFAULT_TIMEOUT_S): SECONDS,
         vol.Optional(ATTR_SETTLE_TIME): SECONDS,
         vol.Optional(ATTR_MIN_POWER): vol.All(vol.Coerce(float), vol.Range(min=0, max=5000)),
+        vol.Optional(ATTR_COUNTER): PROFILE_NAME,
+        vol.Optional(ATTR_COUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
         **ENTRY,
     }
 )
@@ -87,21 +90,23 @@ def _engine(hass: HomeAssistant, call: ServiceCall) -> CoffeeEngine:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    async def detect_profile(call: ServiceCall) -> None:
+    async def record_profile(call: ServiceCall) -> None:
         engine = _engine(hass, call)
         if not engine.detecting:
             raise ServiceValidationError("Detection is paused; call start_detection first")
-        engine.detect_profile(
+        engine.record_profile(
             call.data[ATTR_PROFILE],
             call.data[ATTR_DRINK],
             timeout_s=call.data[ATTR_TIMEOUT],
             settle_s=call.data.get(ATTR_SETTLE_TIME),
             min_power_w=call.data.get(ATTR_MIN_POWER),
+            counter=call.data.get(ATTR_COUNTER),
+            count=call.data.get(ATTR_COUNT),
         )
 
-    async def cancel_detect_profile(call: ServiceCall) -> None:
-        if not _engine(hass, call).cancel_detect_profile():
-            raise ServiceValidationError("No profile detection is running")
+    async def cancel_record_profile(call: ServiceCall) -> None:
+        if not _engine(hass, call).cancel_record_profile():
+            raise ServiceValidationError("No profile recording is running")
 
     async def set_count(call: ServiceCall) -> ServiceResponse:
         result = _engine(hass, call).set_count(call.data[ATTR_PROFILE], call.data[ATTR_COUNT])
@@ -134,8 +139,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         _engine(hass, call).set_detecting(False)
 
     register = hass.services.async_register
-    register(DOMAIN, SERVICE_DETECT_PROFILE, detect_profile, schema=DETECT_PROFILE_SCHEMA)
-    register(DOMAIN, SERVICE_CANCEL_DETECT_PROFILE, cancel_detect_profile, schema=ENTRY_SCHEMA)
+    register(DOMAIN, SERVICE_RECORD_PROFILE, record_profile, schema=RECORD_PROFILE_SCHEMA)
+    register(DOMAIN, SERVICE_CANCEL_RECORD_PROFILE, cancel_record_profile, schema=ENTRY_SCHEMA)
     register(DOMAIN, SERVICE_SET_COUNT, set_count, schema=SET_COUNT_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_DELETE_PROFILE, delete_profile, schema=DELETE_SCHEMA)
     register(
@@ -144,6 +149,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(
         DOMAIN,
         SERVICE_IMPORT_PROFILE,
+        SERVICE_RECORD_PROFILE,
         import_profile,
         schema=IMPORT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,

@@ -30,6 +30,7 @@ from .const import (
 from .detector import (
     SINCE_PREV_CAP_S,
     START_W,
+    SURE_STREAK,
     Profile,
     Wave,
     WaveDetector,
@@ -39,15 +40,16 @@ from .detector import (
     match,
     quiet_seconds,
     start_threshold,
+    sure_profile,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 DRINK_EVENT = f"{DOMAIN}_drink"
-DETECT_PROFILE_EVENT = f"{DOMAIN}_detect_profile"
+RECORD_PROFILE_EVENT = f"{DOMAIN}_record_profile"
 
-IDLE_CONFIRM_S = 5.0  # detect_profile: idle must hold this long before waiting for the wave
-DEFAULT_TIMEOUT_S = 60.0  # detect_profile: give up when no wave starts within this time
+IDLE_CONFIRM_S = 5.0  # record_profile: idle must hold this long before waiting for the wave
+DEFAULT_TIMEOUT_S = 60.0  # record_profile: give up when no wave starts within this time
 
 PHASE_WAITING_FOR_IDLE = "waiting_for_idle"
 PHASE_WAITING_FOR_WAVE = "waiting_for_wave"
@@ -70,13 +72,15 @@ async def read_plug(session: aiohttp.ClientSession, host: str) -> float:
 
 @dataclass
 class Learning:
-    """A detect_profile run in progress."""
+    """A record_profile run in progress."""
 
     profile: str
     drink: bool
     timeout_s: float = DEFAULT_TIMEOUT_S
     settle_s: float | None = None  # None = the detector's learned quiet time
     min_power_w: float | None = None  # None = no minimum while learning
+    counter: str | None = None  # None = keep the profile's counter (its own for a new profile)
+    count: int | None = None  # None = keep the profile's amount (1 for a new profile)
     phase: str = PHASE_WAITING_FOR_IDLE
     idle_since: float | None = None
     idle_max_w: float = 0.0
@@ -100,6 +104,9 @@ class CoffeeEngine:
         self.counts_total: dict[str, int] = {}
         self.idle_max_w: float | None = None
         self.last_wave: Wave | None = None
+        self.current_profile: str | None = None  # last recognised profile, shown by the Profile sensor
+        self._early: tuple[str | None, int] = (None, 0)  # candidate for the wave in progress, streak
+        self._before_wave: str | None = None  # current_profile when the wave in progress started
         self.learning: Learning | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
@@ -138,6 +145,8 @@ class CoffeeEngine:
                 examples=p["examples"],
                 min_power_w=p.get("min_power_w"),
                 settle_s=p.get("settle_s"),
+                counter=p.get("counter"),
+                count=p.get("count", 1),
             )
             for name, p in stored.get("profiles", {}).items()
         }
@@ -147,6 +156,7 @@ class CoffeeEngine:
         self.waves = stored.get("waves", [])
         self.counts_total = stored.get("counts_total", {})
         self.idle_max_w = stored.get("idle_max_w")
+        self.current_profile = stored.get("current_profile")
         if self.waves:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
@@ -217,6 +227,8 @@ class CoffeeEngine:
         wave = self.detector.flush(now)
         if wave:
             self._handle(wave)
+        else:
+            self._recognise_early()
 
     @callback
     def sample(self, ts: float, watts: float) -> None:
@@ -228,32 +240,58 @@ class CoffeeEngine:
                 self._handle(wave)
         if self.learning:
             self._learning_sample(ts, watts)
+        if self.detector.active and not was_active:
+            self._before_wave, self._early = self.current_profile, (None, 0)
         if self.detector.active != was_active:
             self._notify()
 
-    # ---- detect_profile --------------------------------------------------
+    # ---- early recognition -----------------------------------------------
 
-    def detect_profile(
+    def _recognise_early(self) -> None:
+        """Name the wave in progress as soon as only one profile still fits it."""
+        if not self.detector.active or self.learning:
+            return
+        name = sure_profile(self.detector.curve_so_far(), self.profiles)
+        previous, streak = self._early
+        streak = streak + 1 if name and name == previous else (1 if name else 0)
+        self._early = (name, streak)
+        if name and streak >= SURE_STREAK and self.current_profile != name:
+            self.current_profile = name
+            self._notify()
+
+    # ---- record_profile --------------------------------------------------
+
+    def record_profile(
         self,
         profile: str,
         drink: bool,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         settle_s: float | None = None,
         min_power_w: float | None = None,
+        counter: str | None = None,
+        count: int | None = None,
     ) -> None:
         """Learn a profile: wait for idle, record the next wave, stop by itself.
 
         timeout_s: how long to wait for the action once idle is confirmed.
         settle_s: how long the machine must be idle after the wave before it is saved.
         min_power_w: waves that peak lower are not learned, and later not counted as this profile.
+        counter, count: the counter one wave of this profile adds to, and how much
+        (for example a double cup: counter "Cup", count 2).
         """
         self.learning = Learning(
-            profile=profile, drink=drink, timeout_s=timeout_s, settle_s=settle_s, min_power_w=min_power_w
+            profile=profile,
+            drink=drink,
+            timeout_s=timeout_s,
+            settle_s=settle_s,
+            min_power_w=min_power_w,
+            counter=counter,
+            count=count,
         )
         self._retune()
         self._notify()
 
-    def cancel_detect_profile(self) -> bool:
+    def cancel_record_profile(self) -> bool:
         if self.learning is None:
             return False
         self._finish_learning("cancelled")
@@ -293,11 +331,15 @@ class CoffeeEngine:
             p.min_power_w = learn.min_power_w
         if learn.settle_s is not None:
             p.settle_s = learn.settle_s
+        if learn.counter is not None:
+            p.counter = None if learn.counter == p.name else learn.counter
+        if learn.count is not None:
+            p.count = learn.count
         p.examples.append({**wave.features, "curve": [list(point) for point in wave.curve]})
         wave.profile, wave.source, wave.distance = learn.profile, "learned", 0.0
         if new:
             for cb in list(self._profile_listeners):
-                cb(learn.profile)
+                cb(p.counter_name)
         self._count(wave, learn.profile)
         self._finish_learning("saved", wave)
 
@@ -306,7 +348,7 @@ class CoffeeEngine:
         data = {"entry_id": self.entry.entry_id, "profile": learn.profile, "result": result}
         if wave is not None:
             data |= {"examples": len(self.profiles[learn.profile].examples), "features": dict(wave.features)}
-        self.hass.bus.async_fire(DETECT_PROFILE_EVENT, data)
+        self.hass.bus.async_fire(RECORD_PROFILE_EVENT, data)
         self._retune()
         self._save()
         self._notify()
@@ -323,33 +365,43 @@ class CoffeeEngine:
             self._learn(wave)
         elif wave.profile:
             self._count(wave, wave.profile)
+        if wave.profile:
+            self.current_profile = wave.profile  # the final match wins over an early guess
+        elif self._early[1] >= SURE_STREAK:
+            self.current_profile = self._before_wave  # the early guess did not hold
+        self._early = (None, 0)
         self.last_wave = wave
         self._log(wave)
         self._save()
         self._notify()
 
-    def _count(self, wave: Wave, name: str, announce: bool = True) -> None:
-        new_name = name not in self.counts_total
-        self.counts_total[name] = self.counts_total.get(name, 0) + 1
-        wave.counted = name
-        if new_name:
+    def _count(self, wave: Wave, name: str) -> None:
+        """Add a wave of profile `name` to its counter (its own, or the one it counts as)."""
+        p = self.profiles.get(name)
+        counter, amount = (p.counter_name, p.count) if p else (name, 1)
+        new_counter = counter not in self.counts_total
+        self.counts_total[counter] = self.counts_total.get(counter, 0) + amount
+        wave.counted = counter
+        if new_counter:
             for cb in list(self._profile_listeners):
-                cb(name)
-        if announce and is_drink(wave, self.profiles):
+                cb(counter)
+        if is_drink(wave, self.profiles):
             self.hass.bus.async_fire(
                 DRINK_EVENT,
                 {
                     "entry_id": self.entry.entry_id,
                     "profile": name,
-                    "count": self.counts_total[name],
+                    "counter": counter,
+                    "added": amount,
+                    "count": self.counts_total[counter],
                     "energy_wh": wave.features["energy_wh"],
                     "duration_s": wave.features["duration_s"],
                 },
             )
 
-    def recent_profiles(self, limit: int = 5) -> list[str]:
-        """Profiles of the last counted waves, newest first."""
-        return [w["counted"] for w in reversed(self.waves) if w.get("counted")][:limit]
+    def counter_names(self) -> set[str]:
+        """Every counter: one per profile (or the counter it adds to), plus counters kept after deleting."""
+        return {p.counter_name for p in self.profiles.values()} | set(self.counts_total)
 
     def _log(self, wave: Wave) -> None:
         self.waves = [w for w in self.waves if w["id"] != wave.id]
@@ -359,11 +411,11 @@ class CoffeeEngine:
     # ---- profiles ------------------------------------------------------
 
     def set_count(self, profile: str, count: int) -> dict | None:
-        """Set a profile's lifetime count, for example to correct a wrong count.
+        """Set a counter's lifetime count, for example to correct a wrong count.
 
-        Returns the previous and new count, or None when the profile is unknown.
+        Returns the previous and new count, or None when there is no such counter.
         """
-        if profile not in self.profiles and profile not in self.counts_total:
+        if profile not in self.counter_names():
             return None
         previous = self.counts_total.get(profile, 0)
         self.counts_total[profile] = count
@@ -387,12 +439,15 @@ class CoffeeEngine:
         if created:
             self.profiles[incoming.name] = incoming
             for cb in list(self._profile_listeners):
-                cb(incoming.name)
+                cb(incoming.counter_name)
         else:
             p.drink = incoming.drink
             p.min_power_w = incoming.min_power_w if incoming.min_power_w is not None else p.min_power_w
             p.settle_s = incoming.settle_s if incoming.settle_s is not None else p.settle_s
+            p.counter, p.count = incoming.counter, incoming.count
             p.examples = incoming.examples if replace else [*p.examples, *incoming.examples]
+            for cb in list(self._profile_listeners):
+                cb(p.counter_name)
         self._retune()
         self._save()
         self._notify()
@@ -403,21 +458,25 @@ class CoffeeEngine:
         }
 
     def delete_profile(self, profile: str, keep_counter: bool = False) -> bool:
-        """Forget a profile. Unless keep_counter, its count and counter entity go too."""
+        """Forget a profile. Unless keep_counter, its counter goes too, when no other profile uses it."""
         if profile not in self.profiles and profile not in self.counts_total:
             return False
-        self.profiles.pop(profile, None)
-        if not keep_counter:
-            self.counts_total.pop(profile, None)
+        p = self.profiles.pop(profile, None)
+        counter = p.counter_name if p else profile
+        in_use = any(other.counter_name == counter for other in self.profiles.values())
+        if not keep_counter and not in_use:
+            self.counts_total.pop(counter, None)
             for cb in list(self._profile_removed_listeners):
-                cb(profile)
+                cb(counter)
+        if self.current_profile == profile:
+            self.current_profile = None
         self._retune()
         self._save()
         self._notify()
         return True
 
     def set_detecting(self, on: bool) -> None:
-        """Pause or resume detection. A wave in progress and a detect_profile run are dropped on pause."""
+        """Pause or resume detection. A wave in progress and a record_profile run are dropped on pause."""
         self.detecting = on
         if not on:
             if self.learning:
@@ -433,6 +492,7 @@ class CoffeeEngine:
             "waves": self.waves,
             "counts_total": self.counts_total,
             "idle_max_w": self.idle_max_w,
+            "current_profile": self.current_profile,
         }
 
     def _save(self) -> None:

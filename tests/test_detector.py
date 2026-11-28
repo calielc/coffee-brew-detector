@@ -27,6 +27,7 @@ from detector import (
     quiet_seconds,
     resample,
     start_threshold,
+    sure_profile,
     wave_features,
 )
 
@@ -263,4 +264,74 @@ def test_export_import_keeps_curves():
 def test_import_rejects_bad_curves(bad):
     data = {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1, "curve": bad}]}
     with pytest.raises(ValueError, match="curve"):
+        import_profile_data(data)
+
+
+# ---- doubles and early naming ----------------------------------------------
+
+
+def _double(c):
+    """A double cup made from a real cup: its brewing stretch (18.1-39.7 s) twice."""
+    pre = [p for p in c if p[0] < 18.1]
+    brew = [p for p in c if 18.1 <= p[0] <= 39.7]
+    post = [p for p in c if p[0] > 39.7]
+    shift = brew[-1][0] - brew[0][0] + 0.5
+    return pre + brew + [[round(t + shift, 1), w] for t, w in brew] + [[round(t + shift, 1), w] for t, w in post]
+
+
+def _profiles(double=False):
+    found = {
+        "Power up": Profile("Power up", False, [{"peak_w": 1798.0, "curve": REAL["power_up_warm"]}]),
+        "Cup": Profile("Cup", True, [{"peak_w": 1353.0, "curve": REAL["cup_morning"]}]),
+        "Rinsing off": Profile("Rinsing off", False, [{"peak_w": 48.0, "curve": REAL["rinse_morning"]}]),
+    }
+    if double:
+        found["Double cup"] = Profile(
+            "Double cup", True, [{"peak_w": 1358.0, "curve": _double(REAL["cup_morning"])}], counter="Cup", count=2
+        )
+    return found
+
+
+def _final(curve, profiles):
+    wave = Wave(id="x", started=0, ended=0, curve=curve, features={"peak_w": max(w for _, w in curve)})
+    match(wave, profiles)
+    return wave.profile
+
+
+def test_a_double_is_never_counted_as_one_cup():
+    assert _final(_double(REAL["cup_today"]), _profiles()) is None
+
+
+def test_double_and_single_cups_each_find_their_profile():
+    assert _final(_double(REAL["cup_today"]), _profiles(double=True)) == "Double cup"
+    assert _final(REAL["cup_today"], _profiles(double=True)) == "Cup"
+
+
+def test_a_cup_is_named_halfway_through():
+    cup = REAL["cup_today"]
+    named = [t for i, (t, _) in enumerate(cup) if sure_profile(cup[: i + 1], _profiles()) == "Cup"]
+    assert named and named[0] < 0.6 * cup[-1][0]
+
+
+def test_a_cup_that_may_become_a_double_is_not_named_early():
+    cup = REAL["cup_today"]
+    assert all(sure_profile(cup[: i + 1], _profiles(double=True)) is None for i in range(len(cup)))
+
+
+def test_a_double_is_named_once_longer_than_any_cup():
+    double = _double(REAL["cup_today"])
+    named = [t for i, (t, _) in enumerate(double) if sure_profile(double[: i + 1], _profiles(double=True))]
+    assert named and sure_profile(double, _profiles(double=True)) == "Double cup"
+    assert named[0] > REAL["cup_morning"][-1][0]
+
+
+def test_export_import_keeps_counter_and_count():
+    p = Profile("Double cup", True, [{"peak_w": 1300.0}], counter="Cup", count=2)
+    assert import_profile_data(export_profile(p)) == p
+
+
+@pytest.mark.parametrize(("key", "value"), [("count", 0), ("count", 1.5), ("count", True), ("counter", " ")])
+def test_import_rejects_bad_counter_settings(key, value):
+    data = {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1}], key: value}
+    with pytest.raises(ValueError, match=key):
         import_profile_data(data)

@@ -40,28 +40,25 @@
     }
   },
   "entity": {
-    "binary_sensor": {
-      "running": {
-        "name": "Running"
-      }
-    },
     "sensor": {
-      "profile": {
-        "name": "Profile",
+      "status": {
+        "name": "Status",
         "state": {
           "idle": "Idle",
-          "waiting_for_idle": "Waiting for idle",
-          "waiting_for_wave": "Waiting for wave",
+          "detecting": "Detecting",
           "recording": "Recording",
-          "detecting": "Detecting"
+          "paused": "Paused"
         }
+      },
+      "profile": {
+        "name": "Profile"
       }
     }
   },
   "services": {
-    "detect_profile": {
-      "name": "Detect profile",
-      "description": "Learn a profile from the next action. Call it while the machine is idle, then do the action. It waits for idle, records the wave and stops by itself once the machine has been idle again. If no action starts within a minute, it cancels.",
+    "record_profile": {
+      "name": "Record profile",
+      "description": "Learn a profile from the next action. Call it while the machine is idle, then do the action. It waits for idle, records the wave and stops by itself once the machine has been idle again. If no action starts within the timeout, it cancels.",
       "fields": {
         "profile": {
           "name": "Profile",
@@ -83,15 +80,23 @@
           "name": "Minimum power",
           "description": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
         },
+        "counter": {
+          "name": "Counter",
+          "description": "The counter this profile adds to, for example Cup for a double cup. Leave empty for the profile's own counter."
+        },
+        "count": {
+          "name": "Adds",
+          "description": "How much one wave of this profile adds to its counter, for example 2 for a double cup. Default 1."
+        },
         "config_entry_id": {
           "name": "Coffee maker",
           "description": "Needed only with more than one coffee maker."
         }
       }
     },
-    "cancel_detect_profile": {
-      "name": "Cancel profile detection",
-      "description": "Stop a running profile detection without saving anything.",
+    "cancel_record_profile": {
+      "name": "Cancel profile recording",
+      "description": "Stop a running profile recording without saving anything.",
       "fields": {
         "config_entry_id": {
           "name": "Coffee maker",
@@ -139,11 +144,11 @@
     },
     "set_count": {
       "name": "Set count",
-      "description": "Set a profile's lifetime count, for example to correct a wave that was counted by mistake.",
+      "description": "Set a counter's lifetime count, for example to correct a wrong count.",
       "fields": {
         "profile": {
-          "name": "Profile",
-          "description": "Profile whose counter to set."
+          "name": "Counter",
+          "description": "The counter to set (its name, as shown on the counter sensor)."
         },
         "count": {
           "name": "Count",

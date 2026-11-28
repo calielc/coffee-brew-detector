@@ -1,4 +1,4 @@
-detect_profile:
+record_profile:
   fields:
     profile:
       required: true
@@ -35,11 +35,22 @@ detect_profile:
           step: 0.1
           unit_of_measurement: W
           mode: box
+    counter:
+      example: Cup
+      selector:
+        text:
+    count:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 10
+          mode: box
     config_entry_id:
       selector:
         config_entry:
           integration: coffee_brew_detector
-cancel_detect_profile:
+cancel_record_profile:
   fields:
     config_entry_id:
       selector:

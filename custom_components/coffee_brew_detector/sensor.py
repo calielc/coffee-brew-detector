@@ -1,4 +1,4 @@
-"""Profile of the last wave, and one counter per recorded profile."""
+"""Status, last recognised profile, and one counter per counter name."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     engine = entry.runtime_data
-    async_add_entities([ProfileSensor(engine, "profile")])
+    async_add_entities([StatusSensor(engine, "status"), ProfileSensor(engine, "profile")])
     known: dict[str, ProfileCounter] = {}
 
     @callback
@@ -33,38 +33,57 @@ async def async_setup_entry(
         if counter is not None and counter.entity_id:
             er.async_get(hass).async_remove(counter.entity_id)
 
-    for name in sorted(set(engine.profiles) | set(engine.counts_total)):
+    for name in sorted(engine.counter_names()):
         add_counter(name)
     entry.async_on_unload(engine.add_profile_listener(add_counter))
     entry.async_on_unload(engine.add_profile_removed_listener(remove_counter))
 
 
+class StatusSensor(CoffeeEntity, SensorEntity):
+    """What the integration is doing: idle, detecting, recording or paused."""
+
+    @property
+    def native_value(self) -> str:
+        e = self.engine
+        if not e.detecting:
+            return "paused"
+        if e.learning:
+            return "recording"
+        if e.detector.active:
+            return "detecting"
+        return "idle"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        e = self.engine
+        return {
+            "recording_profile": e.learning.profile if e.learning else None,
+            "recording_step": e.learning.phase if e.learning else None,
+            "reading_source": e.source,
+            "idle_max_w": e.idle_max_w,
+            "start_threshold_w": e.detector.start_w,
+            "quiet_s": e.detector.quiet_s,
+        }
+
+
 class ProfileSensor(CoffeeEntity, SensorEntity):
+    """The last recognised profile. It changes as soon as a wave in progress can only be one profile."""
+
     _unrecorded_attributes = frozenset({"curve"})
 
     @property
     def native_value(self) -> str | None:
-        e = self.engine
-        if e.learning:
-            return e.learning.phase
-        if e.detector.active:
-            return "detecting"
-        return "idle"  # the last wave's profile is in the last_profile attribute
+        return self.engine.current_profile
 
     @property
     def extra_state_attributes(self) -> dict:
         e = self.engine
         attrs: dict = {
-            "detection": "on" if e.detecting else "paused",
-            "detecting_profile": e.learning.profile if e.learning else None,
-            "last_profiles": e.recent_profiles(),
-            "reading_source": e.source,
-            "idle_max_w": e.idle_max_w,
-            "start_threshold_w": e.detector.start_w,
-            "quiet_s": e.detector.quiet_s,
             "profiles": {
                 n: {
                     "drinkable": p.drink,
+                    "counter": p.counter_name,
+                    "count": p.count,
                     "examples": len(p.examples),
                     "examples_with_curve": sum(1 for ex in p.examples if ex.get("curve")),
                     "min_peak_w": p.min_peak_w,
@@ -75,7 +94,7 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
         wave = e.last_wave
         if wave is not None:
             attrs |= {
-                "last_profile": wave.profile,
+                "last_wave_profile": wave.profile,
                 "match_distance": wave.distance,
                 "started": wave.started,
                 **wave.features,
@@ -85,7 +104,7 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
 
 
 class ProfileCounter(CoffeeEntity, SensorEntity):
-    """Lifetime count of this profile."""
+    """Lifetime count of one counter (a profile's own, or one that several profiles add to)."""
 
     _attr_native_unit_of_measurement = "times"
     _attr_state_class = SensorStateClass.TOTAL
@@ -94,25 +113,27 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
         super().__init__(engine, f"count_{slugify(name)}")
         self._attr_translation_key = None
         self._attr_name = name
-        self.profile = name
+        self.counter = name
+
+    def _profiles(self) -> list:
+        return [p for p in self.engine.profiles.values() if p.counter_name == self.counter]
 
     @property
     def available(self) -> bool:
-        return self.profile in self.engine.profiles or self.profile in self.engine.counts_total
+        return bool(self._profiles()) or self.counter in self.engine.counts_total
 
     @property
     def icon(self) -> str:
-        p = self.engine.profiles.get(self.profile)
-        return "mdi:coffee" if p and p.drink else "mdi:counter"
+        return "mdi:coffee" if any(p.drink for p in self._profiles()) else "mdi:counter"
 
     @property
     def native_value(self) -> int:
-        return self.engine.counts_total.get(self.profile, 0)
+        return self.engine.counts_total.get(self.counter, 0)
 
     @property
     def extra_state_attributes(self) -> dict:
-        p = self.engine.profiles.get(self.profile)
+        profiles = self._profiles()
         return {
-            "drinkable": bool(p and p.drink),
-            "examples": len(p.examples) if p else 0,
+            "drinkable": any(p.drink for p in profiles),
+            "profiles": {p.name: p.count for p in profiles},
         }
