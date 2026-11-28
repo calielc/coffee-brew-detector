@@ -1,5 +1,5 @@
 [tool.ruff]
-target-version = "py313"
+target-version = "py313"  # the oldest Python of a supported Home Assistant (hacs.json: 2025.6)
 line-length = 120
 
 [tool.ruff.lint]
