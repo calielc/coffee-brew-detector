@@ -136,6 +136,20 @@
           "description": "Needed only with more than one coffee maker."
         }
       }
+    },
+    "remove_last_count": {
+      "name": "Remove last count",
+      "description": "Undo the most recent count, for example when a wave was counted by mistake. The wave stays in the log but is no longer counted.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Undo the last count of this profile only. Leave empty for the last count of any profile."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
     }
   }
 }

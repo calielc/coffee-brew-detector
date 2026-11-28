@@ -124,7 +124,14 @@ situations (cold machine, warm machine, right after another drink) to make match
 more reliable. Each recording adds an example to the profile.
 
 To fix a wave that was counted wrong, call **Label wave** right after it. It moves the
-last wave to the profile you name.
+last wave to the profile you name. To take back a count altogether, call
+**Remove last count**:
+
+```yaml
+action: coffee_brew_detector.remove_last_count
+data:
+  profile: Rinsing off
+```
 
 ## Entities
 
@@ -134,7 +141,7 @@ Each coffee maker is one device with these entities:
 | --- | --- | --- |
 | **Running** | Binary sensor | On while a wave is in progress. |
 | **Profile** | Sensor | The profile of the last wave, `unknown` when nothing matched, or `recording` / `detecting` while busy. Attributes show the recorded profiles, the reading source, and the features and curve of the last wave. |
-| **&lt;Profile name&gt;** | Sensor | One per recorded profile: how many times it was counted in total (state class `total_increasing`). Attributes show whether it is drinkable and how many examples it has. |
+| **&lt;Profile name&gt;** | Sensor | One per recorded profile: how many times it was counted in total (state class `total`, so a removed count lowers it in the statistics too). Attributes show whether it is drinkable and how many examples it has. |
 
 ## Actions
 
@@ -146,6 +153,7 @@ one coffee maker.
 | `start_recording` | | Start a recording. Waves are kept apart instead of being counted. |
 | `stop_recording` | `profile`, `drink` (both required) | Stop the recording and save its main wave as an example of the profile. Creates the profile and its counter when the name is new. Returns the saved example. |
 | `label_wave` | `profile`, `drink` (optional) | Label the last wave (or the recorded waves) as a profile, without a new recording. |
+| `remove_last_count` | `profile` (optional) | Undo the most recent count, or the most recent count of one profile. The wave stays in the log but is no longer counted. Returns the profile and its new count. |
 | `delete_profile` | `profile` | Forget a profile and its examples. Its counter keeps its value. |
 | `start_detection` | | Resume detection. |
 | `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. |

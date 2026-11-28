@@ -18,6 +18,7 @@ from .const import (
     DOMAIN,
     SERVICE_DELETE_PROFILE,
     SERVICE_LABEL,
+    SERVICE_REMOVE_LAST_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_START_RECORDING,
     SERVICE_STOP_DETECTION,
@@ -48,6 +49,9 @@ STOP_RECORDING_SCHEMA = vol.Schema(
 )
 DELETE_SCHEMA = vol.Schema(
     {vol.Required(ATTR_PROFILE): cv.string, vol.Optional(ATTR_CONFIG_ENTRY): cv.string}
+)
+REMOVE_COUNT_SCHEMA = vol.Schema(
+    {vol.Optional(ATTR_PROFILE): cv.string, vol.Optional(ATTR_CONFIG_ENTRY): cv.string}
 )
 
 
@@ -110,6 +114,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_START_DETECTION, start_detection, schema=ENTRY_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STOP_DETECTION, stop_detection, schema=ENTRY_SCHEMA)
+
+    async def remove_last_count(call: ServiceCall) -> ServiceResponse:
+        profile = (call.data.get(ATTR_PROFILE) or "").strip() or None
+        result = _engine(hass, call).remove_last_count(profile)
+        if result is None:
+            raise ServiceValidationError(
+                f"No count of {profile} to remove" if profile else "No count to remove"
+            )
+        return result
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REMOVE_LAST_COUNT,
+        remove_last_count,
+        schema=REMOVE_COUNT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     return True
 
 

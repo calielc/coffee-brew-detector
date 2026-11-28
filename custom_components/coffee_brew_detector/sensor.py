@@ -71,7 +71,7 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
     """Lifetime count of this profile."""
 
     _attr_native_unit_of_measurement = "times"
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
 
     def __init__(self, engine: CoffeeEngine, name: str) -> None:
         super().__init__(engine, f"count_{slugify(name)}")

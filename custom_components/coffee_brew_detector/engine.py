@@ -287,6 +287,33 @@ class CoffeeEngine:
             self.detector = WaveDetector()
         self._notify()
 
+    def remove_last_count(self, profile: str | None = None) -> dict | None:
+        """Undo the most recent count (of one profile, if given).
+
+        The wave stays in the log, marked as removed, so it is not counted again.
+        Returns the wave that was uncounted, or None when there is nothing to undo.
+        """
+        for logged in reversed(self.waves):
+            name = logged.get("counted")
+            if not name or (profile and name != profile):
+                continue
+            if self.counts_total.get(name, 0) > 0:
+                self.counts_total[name] -= 1
+            logged["counted"] = None
+            logged["source"] = "removed"
+            if self.last_wave and self.last_wave.id == logged["id"]:
+                self.last_wave.counted = None
+                self.last_wave.source = "removed"
+            self._save()
+            self._notify()
+            return {
+                "profile": name,
+                "count": self.counts_total.get(name, 0),
+                "wave_started": logged["started"],
+                "wave": dict(logged["features"]),
+            }
+        return None
+
     def delete_profile(self, profile: str) -> bool:
         if self.profiles.pop(profile, None) is None:
             return False

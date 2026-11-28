@@ -37,6 +37,9 @@
     },
     "stop_detection": {
       "service": "mdi:pause-circle-outline"
+    },
+    "remove_last_count": {
+      "service": "mdi:undo-variant"
     }
   }
 }
