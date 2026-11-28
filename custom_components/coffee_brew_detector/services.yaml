@@ -57,12 +57,21 @@ stop_detection:
       selector:
         config_entry:
           integration: coffee_brew_detector
-remove_last_count:
+set_count:
   fields:
     profile:
+      required: true
       example: Rinsing off
       selector:
         text:
+    count:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          mode: box
     config_entry_id:
       selector:
         config_entry:

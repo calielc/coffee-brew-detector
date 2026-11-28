@@ -137,13 +137,17 @@
         }
       }
     },
-    "remove_last_count": {
-      "name": "Remove last count",
-      "description": "Undo the most recent count, for example when a wave was counted by mistake. The wave stays in the log but is no longer counted.",
+    "set_count": {
+      "name": "Set count",
+      "description": "Set a profile's lifetime count, for example to correct a wave that was counted by mistake.",
       "fields": {
         "profile": {
           "name": "Profile",
-          "description": "Undo the last count of this profile only. Leave empty for the last count of any profile."
+          "description": "Profile whose counter to set."
+        },
+        "count": {
+          "name": "Count",
+          "description": "The new lifetime count."
         },
         "config_entry_id": {
           "name": "Coffee maker",
