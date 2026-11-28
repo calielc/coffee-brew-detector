@@ -49,11 +49,11 @@
       "profile": {
         "name": "Profile",
         "state": {
+          "idle": "Idle",
           "waiting_for_idle": "Waiting for idle",
           "waiting_for_wave": "Waiting for wave",
           "recording": "Recording",
-          "detecting": "Detecting",
-          "unknown": "Unknown"
+          "detecting": "Detecting"
         }
       }
     }

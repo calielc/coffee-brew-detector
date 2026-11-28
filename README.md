@@ -217,7 +217,7 @@ Each coffee maker is one device with these entities:
 | Entity | Type | Description |
 | --- | --- | --- |
 | **Running** | Binary sensor | On while a wave is in progress. |
-| **Profile** | Sensor | The profile of the last wave, `unknown` when nothing matched, `detecting` while a wave is in progress, or the step of a running profile detection. Attributes show the profiles (with how many examples have a curve), the learned idle level, the start threshold (`start_threshold_w`) and wait time, the reading source, and the last wave: its features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
+| **Profile** | Sensor | What the machine is doing: `idle`, `detecting` while a wave is in progress, or the step of a running profile detection. The profile of the last wave is in the `last_profile` attribute (empty when it matched nothing), and `last_profiles` lists the last 5 recognised profiles, newest first, for example `["Rinsing off", "Cup", "Power up", "Rinsing off", "Cup"]`. Each match also adds to its counter. Attributes show the profiles (with how many examples have a curve), the learned idle level, the start threshold (`start_threshold_w`) and wait time, the reading source, and the last wave: its features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
 | **&lt;Profile name&gt;** | Sensor | One per recorded profile: how many times it was counted in total (state class `total`, so a corrected count is also corrected in the statistics). Attributes show whether it is drinkable and how many examples it has. |
 
 ## Actions
@@ -277,7 +277,7 @@ input sensor and set the meter cycle to **Daily**.
 
 ## Tips and troubleshooting
 
-- **A wave stays `unknown`.** It is not close enough to any example. Run
+- **A wave is not recognised** (`last_profile` is empty, nothing counted). It is not close enough to any example. Run
   `detect_profile` for that action once more in the same situation to add an example.
 - **A count is wrong.** Correct it with `set_count`.
 - **Short standby blips.** Some machines draw a few watts now and then while idle. They

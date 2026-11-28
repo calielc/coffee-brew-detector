@@ -347,6 +347,10 @@ class CoffeeEngine:
                 },
             )
 
+    def recent_profiles(self, limit: int = 5) -> list[str]:
+        """Profiles of the last counted waves, newest first."""
+        return [w["counted"] for w in reversed(self.waves) if w.get("counted")][:limit]
+
     def _log(self, wave: Wave) -> None:
         self.waves = [w for w in self.waves if w["id"] != wave.id]
         self.waves.append(wave.as_dict())
