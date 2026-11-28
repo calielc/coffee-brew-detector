@@ -149,7 +149,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(
         DOMAIN,
         SERVICE_IMPORT_PROFILE,
-        SERVICE_RECORD_PROFILE,
         import_profile,
         schema=IMPORT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
