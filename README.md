@@ -25,6 +25,7 @@
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Learning profiles](#learning-profiles)
+- [Water filter](#water-filter)
 - [Sharing profiles](#sharing-profiles)
 - [Entities](#entities)
 - [Actions](#actions)
@@ -35,6 +36,7 @@
 
 ## Features
 
+- **Water filter.** Drinks used on the filter, its age, and a reminder when it is due.
 - **Doubles count double.** A double cup can add 2 to the Cup counter.
 - **Learns by example.** Call one action with a name, do the thing on the machine, and the
   profile is learned. No thresholds to tune: the idle level, the minimum power and the
@@ -181,6 +183,31 @@ data:
   count: 1
 ```
 
+## Water filter
+
+The integration keeps track of the coffee maker's water filter: every drink uses it (a
+double counts 2), power-ups and rinses do not.
+
+1. When a new filter goes in, press **Reset filter**. To start with the filter that is in
+   now, backdate it with the action:
+
+   ```yaml
+   action: coffee_brew_detector.reset_filter
+   data:
+     date: "2026-10-02 09:00:00"
+   ```
+
+2. Set the limits that the filter's box gives, on the device page:
+   - **Filter max days**: for example `60` for a filter to replace every 2 months;
+   - **Filter limit**: drinks per filter, if known.
+
+   0 means no limit. Without a drink limit, **Filter used** still counts the drinks, and
+   after a reset the previous filter's total stays as an attribute, so after a filter or
+   two the real number is known.
+
+3. **Replace filter** turns on when a limit is reached. Use it for a notification or a
+   red tile.
+
 ## Sharing profiles
 
 **Export profile** returns a profile as data, and **Import profile** reads the same data
@@ -240,6 +267,12 @@ Each coffee maker is one device with these entities:
 | --- | --- | --- |
 | **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes show the recording step, the learned idle level, the start threshold (`start_threshold_w`), the wait time and the reading source. |
 | **Profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes list the profiles (drinkable, counter, count, examples) and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
+| **Filter used** | Sensor | Drinks since the filter was reset. Attributes: the previous filter's total, days in use, and the limits. |
+| **Filter remaining** | Sensor | Drinks left before the drink limit (only with a limit). |
+| **Filter replaced** | Sensor | When the filter was reset. |
+| **Replace filter** | Binary sensor | On when the drink or day limit is reached. |
+| **Filter limit**, **Filter max days** | Number | The limits, 0 = no limit. |
+| **Reset filter** | Button | A new filter went in. |
 | **&lt;Counter name&gt;** | Sensor | One per counter: a profile's own, or the one several profiles add to (Cup for Cup and Double cup). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
 
 ## Actions
@@ -255,6 +288,7 @@ one coffee maker.
 | `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
 | `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counter. With `keep_counter: true` the counter and its count stay. |
+| `reset_filter` | `date` (optional) | A new water filter went in, now or at `date`. Returns the previous filter's total. |
 | `start_detection` | | Resume detection. |
 | `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. |
 

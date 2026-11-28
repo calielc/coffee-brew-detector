@@ -12,6 +12,36 @@
       },
       "profile": {
         "default": "mdi:waveform"
+      },
+      "filter_used": {
+        "default": "mdi:filter-outline"
+      },
+      "filter_remaining": {
+        "default": "mdi:filter"
+      },
+      "filter_replaced": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "binary_sensor": {
+      "replace_filter": {
+        "default": "mdi:filter-check-outline",
+        "state": {
+          "on": "mdi:filter-remove-outline"
+        }
+      }
+    },
+    "button": {
+      "reset_filter": {
+        "default": "mdi:restore"
+      }
+    },
+    "number": {
+      "filter_limit": {
+        "default": "mdi:counter"
+      },
+      "filter_max_days": {
+        "default": "mdi:calendar-range"
       }
     }
   },
@@ -39,6 +69,9 @@
     },
     "import_profile": {
       "service": "mdi:import"
+    },
+    "reset_filter": {
+      "service": "mdi:restore"
     }
   }
 }

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from datetime import UTC, datetime
+import time
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -17,7 +20,15 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     engine = entry.runtime_data
-    async_add_entities([StatusSensor(engine, "status"), ProfileSensor(engine, "profile")])
+    async_add_entities(
+        [
+            StatusSensor(engine, "status"),
+            ProfileSensor(engine, "profile"),
+            FilterUsedSensor(engine, "filter_used"),
+            FilterRemainingSensor(engine, "filter_remaining"),
+            FilterReplacedSensor(engine, "filter_replaced"),
+        ]
+    )
     known: dict[str, ProfileCounter] = {}
 
     @callback
@@ -137,3 +148,51 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
             "drinkable": any(p.drink for p in profiles),
             "profiles": {p.name: p.count for p in profiles},
         }
+
+
+class FilterUsedSensor(CoffeeEntity, SensorEntity):
+    """Drinks made since the water filter was reset."""
+
+    _attr_native_unit_of_measurement = "drinks"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> int:
+        return self.engine.water_filter.used
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        f = self.engine.water_filter
+        days = f.days(time.time())
+        return {
+            "previous_filter_drinks": f.previous_used,
+            "days_in_use": None if days is None else round(days, 1),
+            "limit": f.limit or None,
+            "max_days": f.max_days or None,
+        }
+
+
+class FilterRemainingSensor(CoffeeEntity, SensorEntity):
+    """Drinks left before the filter's drink limit (only with a limit)."""
+
+    _attr_native_unit_of_measurement = "drinks"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def available(self) -> bool:
+        return bool(self.engine.water_filter.limit)
+
+    @property
+    def native_value(self) -> int | None:
+        return self.engine.water_filter.remaining
+
+
+class FilterReplacedSensor(CoffeeEntity, SensorEntity):
+    """When the water filter was last reset."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> datetime | None:
+        replaced = self.engine.water_filter.replaced
+        return None if replaced is None else datetime.fromtimestamp(replaced, UTC)

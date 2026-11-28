@@ -8,12 +8,14 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
     ATTR_CONFIG_ENTRY,
     ATTR_COUNT,
     ATTR_COUNTER,
+    ATTR_DATE,
     ATTR_DRINK,
     ATTR_KEEP_COUNTER,
     ATTR_MIN_POWER,
@@ -28,13 +30,14 @@ from .const import (
     SERVICE_EXPORT_PROFILE,
     SERVICE_IMPORT_PROFILE,
     SERVICE_RECORD_PROFILE,
+    SERVICE_RESET_FILTER,
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
 )
 from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR]
 
 type CoffeeConfigEntry = ConfigEntry[CoffeeEngine]
 
@@ -57,6 +60,7 @@ RECORD_PROFILE_SCHEMA = vol.Schema(
         **ENTRY,
     }
 )
+RESET_FILTER_SCHEMA = vol.Schema({vol.Optional(ATTR_DATE): cv.datetime, **ENTRY})
 EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, **ENTRY})
 IMPORT_SCHEMA = vol.Schema(
     {
@@ -132,6 +136,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def reset_filter(call: ServiceCall) -> ServiceResponse:
+        when = call.data.get(ATTR_DATE)
+        if when is not None:
+            when = dt_util.as_utc(when if when.tzinfo else when.replace(tzinfo=dt_util.get_default_time_zone()))
+            if when.timestamp() > dt_util.utcnow().timestamp():
+                raise ServiceValidationError("The date is in the future")
+        return _engine(hass, call).reset_filter(None if when is None else when.timestamp())
+
     async def start_detection(call: ServiceCall) -> None:
         _engine(hass, call).set_detecting(True)
 
@@ -151,6 +163,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_IMPORT_PROFILE,
         import_profile,
         schema=IMPORT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    register(
+        DOMAIN,
+        SERVICE_RESET_FILTER,
+        reset_filter,
+        schema=RESET_FILTER_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     register(DOMAIN, SERVICE_START_DETECTION, start_detection, schema=ENTRY_SCHEMA)

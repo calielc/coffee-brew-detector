@@ -42,6 +42,7 @@ from .detector import (
     start_threshold,
     sure_profile,
 )
+from .water_filter import WaterFilter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -115,6 +116,8 @@ class CoffeeEngine:
         self._poll_failures = 0
         self._busy = False
         self.detecting = True
+        self.water_filter = WaterFilter()
+        self._filter_due = False
 
     # ---- listeners -------------------------------------------------------
 
@@ -157,6 +160,8 @@ class CoffeeEngine:
         self.counts_total = stored.get("counts_total", {})
         self.idle_max_w = stored.get("idle_max_w")
         self.current_profile = stored.get("current_profile")
+        self.water_filter = WaterFilter.from_dict(stored.get("water_filter"))
+        self._filter_due = self.water_filter.due(time.time())
         if self.waves:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
@@ -224,6 +229,9 @@ class CoffeeEngine:
             return
         now = time.time()
         self._check_timeout(now)
+        if self.water_filter.due(now) != self._filter_due:  # a day limit is reached as time passes
+            self._filter_due = not self._filter_due
+            self._notify()
         wave = self.detector.flush(now)
         if wave:
             self._handle(wave)
@@ -386,6 +394,8 @@ class CoffeeEngine:
             for cb in list(self._profile_listeners):
                 cb(counter)
         if is_drink(wave, self.profiles):
+            self.water_filter.add(amount)
+            self._filter_due = self.water_filter.due(time.time())
             self.hass.bus.async_fire(
                 DRINK_EVENT,
                 {
@@ -475,6 +485,26 @@ class CoffeeEngine:
         self._notify()
         return True
 
+    # ---- water filter --------------------------------------------------
+
+    def reset_filter(self, when: float | None = None) -> dict:
+        """A new filter went in (now, or at `when` to backdate it)."""
+        self.water_filter.reset(time.time() if when is None else when)
+        self._filter_due = self.water_filter.due(time.time())
+        self._save()
+        self._notify()
+        return {"previous_used": self.water_filter.previous_used, "replaced": self.water_filter.replaced}
+
+    def set_filter_limits(self, limit: int | None = None, max_days: int | None = None) -> None:
+        """Set the drink limit and/or the day limit (0 = no limit)."""
+        if limit is not None:
+            self.water_filter.limit = limit
+        if max_days is not None:
+            self.water_filter.max_days = max_days
+        self._filter_due = self.water_filter.due(time.time())
+        self._save()
+        self._notify()
+
     def set_detecting(self, on: bool) -> None:
         """Pause or resume detection. A wave in progress and a record_profile run are dropped on pause."""
         self.detecting = on
@@ -493,6 +523,7 @@ class CoffeeEngine:
             "counts_total": self.counts_total,
             "idle_max_w": self.idle_max_w,
             "current_profile": self.current_profile,
+            "water_filter": self.water_filter.as_dict(),
         }
 
     def _save(self) -> None:

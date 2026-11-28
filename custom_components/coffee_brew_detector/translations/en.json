@@ -52,6 +52,33 @@
       },
       "profile": {
         "name": "Profile"
+      },
+      "filter_used": {
+        "name": "Filter used"
+      },
+      "filter_remaining": {
+        "name": "Filter remaining"
+      },
+      "filter_replaced": {
+        "name": "Filter replaced"
+      }
+    },
+    "binary_sensor": {
+      "replace_filter": {
+        "name": "Replace filter"
+      }
+    },
+    "button": {
+      "reset_filter": {
+        "name": "Reset filter"
+      }
+    },
+    "number": {
+      "filter_limit": {
+        "name": "Filter limit"
+      },
+      "filter_max_days": {
+        "name": "Filter max days"
       }
     }
   },
@@ -189,6 +216,20 @@
         "replace": {
           "name": "Replace examples",
           "description": "Replace the examples of an existing profile instead of adding to them."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "reset_filter": {
+      "name": "Reset filter",
+      "description": "A new water filter went in: Filter used starts again at 0. The previous filter's total is kept as an attribute.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "When the filter went in, to backdate it. Leave empty for now."
         },
         "config_entry_id": {
           "name": "Coffee maker",
