@@ -1,0 +1,42 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "running": {
+        "default": "mdi:coffee-maker-outline",
+        "state": {
+          "on": "mdi:coffee-maker"
+        }
+      }
+    },
+    "sensor": {
+      "profile": {
+        "default": "mdi:waveform",
+        "state": {
+          "recording": "mdi:record-circle-outline",
+          "detecting": "mdi:sine-wave",
+          "unknown": "mdi:help-circle-outline"
+        }
+      }
+    }
+  },
+  "services": {
+    "start_recording": {
+      "service": "mdi:record-circle-outline"
+    },
+    "stop_recording": {
+      "service": "mdi:stop-circle-outline"
+    },
+    "label_wave": {
+      "service": "mdi:tag-outline"
+    },
+    "delete_profile": {
+      "service": "mdi:delete-outline"
+    },
+    "start_detection": {
+      "service": "mdi:play-circle-outline"
+    },
+    "stop_detection": {
+      "service": "mdi:pause-circle-outline"
+    }
+  }
+}

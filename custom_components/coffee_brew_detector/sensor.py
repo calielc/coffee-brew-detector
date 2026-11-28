@@ -84,6 +84,11 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
         return self.profile in self.engine.profiles or self.profile in self.engine.counts_total
 
     @property
+    def icon(self) -> str:
+        p = self.engine.profiles.get(self.profile)
+        return "mdi:coffee" if p and p.drink else "mdi:counter"
+
+    @property
     def native_value(self) -> int:
         return self.engine.counts_total.get(self.profile, 0)
 
