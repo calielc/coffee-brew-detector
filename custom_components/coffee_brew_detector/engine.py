@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 import time
 
@@ -17,6 +17,7 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_PLUG_HOST,
@@ -161,7 +162,7 @@ class CoffeeEngine:
         self.idle_max_w = stored.get("idle_max_w")
         self.current_profile = stored.get("current_profile")
         self.water_filter = WaterFilter.from_dict(stored.get("water_filter"))
-        self._filter_due = self.water_filter.due(time.time())
+        self._filter_due = self.water_filter.expired(dt_util.now().date())
         if self.waves:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
@@ -229,7 +230,7 @@ class CoffeeEngine:
             return
         now = time.time()
         self._check_timeout(now)
-        if self.water_filter.due(now) != self._filter_due:  # a day limit is reached as time passes
+        if self.water_filter.expired(dt_util.now().date()) != self._filter_due:  # the expiry day comes
             self._filter_due = not self._filter_due
             self._notify()
         wave = self.detector.flush(now)
@@ -394,8 +395,6 @@ class CoffeeEngine:
             for cb in list(self._profile_listeners):
                 cb(counter)
         if is_drink(wave, self.profiles):
-            self.water_filter.add(amount)
-            self._filter_due = self.water_filter.due(time.time())
             self.hass.bus.async_fire(
                 DRINK_EVENT,
                 {
@@ -487,21 +486,18 @@ class CoffeeEngine:
 
     # ---- water filter --------------------------------------------------
 
-    def reset_filter(self, when: float | None = None) -> dict:
-        """A new filter went in (now, or at `when` to backdate it)."""
-        self.water_filter.reset(time.time() if when is None else when)
-        self._filter_due = self.water_filter.due(time.time())
+    def reset_filter(self, day: date | None = None) -> dict:
+        """A new filter went in (today, or on `day` to backdate it)."""
+        self.water_filter.replaced = dt_util.now().date() if day is None else day
+        self._filter_due = self.water_filter.expired(dt_util.now().date())
         self._save()
         self._notify()
-        return {"previous_used": self.water_filter.previous_used, "replaced": self.water_filter.replaced}
+        return {"replaced": self.water_filter.replaced.isoformat(), "expires": self.water_filter.expires.isoformat()}
 
-    def set_filter_limits(self, limit: int | None = None, max_days: int | None = None) -> None:
-        """Set the drink limit and/or the day limit (0 = no limit)."""
-        if limit is not None:
-            self.water_filter.limit = limit
-        if max_days is not None:
-            self.water_filter.max_days = max_days
-        self._filter_due = self.water_filter.due(time.time())
+    def set_filter_lifetime(self, days: int) -> None:
+        """How many days a filter lasts."""
+        self.water_filter.lifetime_days = days
+        self._filter_due = self.water_filter.expired(dt_util.now().date())
         self._save()
         self._notify()
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -316,51 +315,32 @@ def test_deleting_a_profile_keeps_a_counter_another_profile_uses(engine):
     assert engine.counts_total["Cup"] == 3
 
 
-def test_drinks_use_the_filter_and_doubles_count_two(engine):
-    _with_cup(engine)  # a Cup is learned and counted: 1 drink
-    engine.record_profile("Double cup", drink=True, counter="Cup", count=2)
-    t = feed(engine, curve((6, IDLE), start=2e6))
-    t = feed(engine, curve((20, 1300), (4, 2), (50, 1250), start=t))
-    feed(engine, curve((35, IDLE), start=t))
-    assert engine.water_filter.used == 3
+async def test_water_filter(engine):
+    from datetime import date, timedelta
 
+    from homeassistant.util import dt as dt_util
 
-def test_power_up_does_not_use_the_filter(engine):
-    engine.record_profile("Power up", drink=False)
-    t = feed(engine, curve((6, IDLE)))
-    t = feed(engine, curve((15, 1800), start=t))
-    feed(engine, curve((35, IDLE), start=t))
-    assert engine.water_filter.used == 0
-
-
-def test_reset_filter_and_limits(engine):
-    engine.water_filter.add(9)
-    assert engine.reset_filter(when=123.0) == {"previous_used": 9, "replaced": 123.0}
-    engine.set_filter_limits(limit=10, max_days=60)
-    assert (engine.water_filter.limit, engine.water_filter.max_days) == (10, 60)
-    assert engine.water_filter.due(time.time())  # 123.0 is decades ago
-
-
-async def test_filter_entities(engine):
-    from custom_components.coffee_brew_detector.binary_sensor import ReplaceFilterSensor
+    from custom_components.coffee_brew_detector.binary_sensor import FilterExpiredSensor
     from custom_components.coffee_brew_detector.button import ResetFilterButton
-    from custom_components.coffee_brew_detector.number import FilterLimitNumber, FilterMaxDaysNumber
-    from custom_components.coffee_brew_detector.sensor import (
-        FilterRemainingSensor,
-        FilterReplacedSensor,
-        FilterUsedSensor,
-    )
+    from custom_components.coffee_brew_detector.number import FilterLifetimeNumber
+    from custom_components.coffee_brew_detector.sensor import FilterExpiresSensor, FilterReplacedSensor
 
-    used, remaining = FilterUsedSensor(engine, "filter_used"), FilterRemainingSensor(engine, "filter_remaining")
-    limit, max_days = FilterLimitNumber(engine, "filter_limit"), FilterMaxDaysNumber(engine, "filter_max_days")
-    replace, replaced = ReplaceFilterSensor(engine, "replace_filter"), FilterReplacedSensor(engine, "filter_replaced")
-    engine.water_filter.add(4)
-    assert used.native_value == 4 and not remaining.available and replaced.native_value is None
-    await limit.async_set_native_value(5)
-    await max_days.async_set_native_value(60)
-    assert remaining.available and remaining.native_value == 1 and not replace.is_on
-    engine.water_filter.add(1)
-    assert replace.is_on
+    replaced, expires = FilterReplacedSensor(engine, "filter_replaced"), FilterExpiresSensor(engine, "filter_expires")
+    expired, lifetime = FilterExpiredSensor(engine, "filter_expired"), FilterLifetimeNumber(engine, "filter_lifetime")
+    assert replaced.native_value is None and expires.native_value is None and not expired.is_on
+    assert lifetime.native_value == 60
+
+    assert engine.reset_filter(date(2020, 10, 2)) == {"replaced": "2020-10-02", "expires": "2020-12-01"}
+    assert expires.native_value == date(2020, 12, 1)
+    assert expired.is_on  # long past
+    await lifetime.async_set_native_value(10_000)
+    assert not expired.is_on
+
     await ResetFilterButton(engine, "reset_filter").async_press()
-    assert used.native_value == 0 and used.extra_state_attributes["previous_filter_drinks"] == 5
-    assert replaced.native_value is not None and not replace.is_on
+    assert replaced.native_value == dt_util.now().date()
+    assert expires.native_value == dt_util.now().date() + timedelta(days=10_000)
+
+
+def test_drinks_do_not_change_the_filter(engine):
+    _with_cup(engine)
+    assert engine.water_filter.replaced is None

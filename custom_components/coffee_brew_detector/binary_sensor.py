@@ -1,12 +1,11 @@
-"""Replace filter: on when the water filter reached its drink or day limit."""
+"""Filter expired: on once the water filter is past its expiry date."""
 
 from __future__ import annotations
-
-import time
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import CoffeeConfigEntry
 from .entity import CoffeeEntity
@@ -15,12 +14,12 @@ from .entity import CoffeeEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([ReplaceFilterSensor(entry.runtime_data, "replace_filter")])
+    async_add_entities([FilterExpiredSensor(entry.runtime_data, "filter_expired")])
 
 
-class ReplaceFilterSensor(CoffeeEntity, BinarySensorEntity):
+class FilterExpiredSensor(CoffeeEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     @property
     def is_on(self) -> bool:
-        return self.engine.water_filter.due(time.time())
+        return self.engine.water_filter.expired(dt_util.now().date())

@@ -13,18 +13,15 @@
       "profile": {
         "default": "mdi:waveform"
       },
-      "filter_used": {
-        "default": "mdi:filter-outline"
-      },
-      "filter_remaining": {
-        "default": "mdi:filter"
-      },
       "filter_replaced": {
         "default": "mdi:calendar-clock"
+      },
+      "filter_expires": {
+        "default": "mdi:calendar-alert"
       }
     },
     "binary_sensor": {
-      "replace_filter": {
+      "filter_expired": {
         "default": "mdi:filter-check-outline",
         "state": {
           "on": "mdi:filter-remove-outline"
@@ -37,10 +34,7 @@
       }
     },
     "number": {
-      "filter_limit": {
-        "default": "mdi:counter"
-      },
-      "filter_max_days": {
+      "filter_lifetime": {
         "default": "mdi:calendar-range"
       }
     }

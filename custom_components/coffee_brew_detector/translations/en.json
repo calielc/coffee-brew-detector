@@ -53,19 +53,16 @@
       "profile": {
         "name": "Profile"
       },
-      "filter_used": {
-        "name": "Filter used"
-      },
-      "filter_remaining": {
-        "name": "Filter remaining"
-      },
       "filter_replaced": {
         "name": "Filter replaced"
+      },
+      "filter_expires": {
+        "name": "Filter expires"
       }
     },
     "binary_sensor": {
-      "replace_filter": {
-        "name": "Replace filter"
+      "filter_expired": {
+        "name": "Filter expired"
       }
     },
     "button": {
@@ -74,11 +71,8 @@
       }
     },
     "number": {
-      "filter_limit": {
-        "name": "Filter limit"
-      },
-      "filter_max_days": {
-        "name": "Filter max days"
+      "filter_lifetime": {
+        "name": "Filter lifetime"
       }
     }
   },
@@ -225,7 +219,7 @@
     },
     "reset_filter": {
       "name": "Reset filter",
-      "description": "A new water filter went in: Filter used starts again at 0. The previous filter's total is kept as an attribute.",
+      "description": "A new water filter went in. Filter replaced is set to now, or to the date given, and Filter expires follows from the filter lifetime.",
       "fields": {
         "date": {
           "name": "Date",

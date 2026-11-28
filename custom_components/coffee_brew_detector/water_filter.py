@@ -1,55 +1,40 @@
-"""Water filter use, counted in drinks. Pure Python, no Home Assistant imports."""
+"""Water filter expiry: replaced date plus a lifetime in days. Pure Python, no Home Assistant imports."""
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+from datetime import date, timedelta
 
-DAY_S = 86400.0
+DEFAULT_LIFETIME_DAYS = 60  # e.g. Philips/Saeco Intenza+ CA6702: replace every 2 months
 
 
 @dataclass
 class WaterFilter:
-    """Drinks made since the filter was put in, and optional limits.
+    """The day the filter went in and how many days it lasts."""
 
-    A limit of 0 means no limit, so the filter can be tracked before its real
-    capacity is known; previous_used keeps the last filter's total to learn it.
-    """
-
-    used: int = 0
-    limit: int = 0  # drinks per filter, 0 = no limit
-    max_days: int = 0  # days per filter, 0 = no limit
-    replaced: float | None = None  # unix seconds of the last reset
-    previous_used: int | None = None  # drinks the previous filter lasted
-
-    def add(self, drinks: int) -> None:
-        self.used += drinks
-
-    def reset(self, when: float) -> None:
-        """A new filter went in at `when`."""
-        if self.replaced is not None or self.used:
-            self.previous_used = self.used
-        self.used = 0
-        self.replaced = when
+    replaced: date | None = None  # None until the first reset
+    lifetime_days: int = DEFAULT_LIFETIME_DAYS
 
     @property
-    def remaining(self) -> int | None:
-        """Drinks left before the limit, or None without a limit."""
-        return max(0, self.limit - self.used) if self.limit else None
+    def expires(self) -> date | None:
+        """The day the filter expires, or None before the first reset."""
+        return None if self.replaced is None else self.replaced + timedelta(days=self.lifetime_days)
 
-    def days(self, now: float) -> float | None:
-        """Days since the last reset, or None before the first reset."""
-        return None if self.replaced is None else max(0.0, (now - self.replaced) / DAY_S)
-
-    def due(self, now: float) -> bool:
-        """True when a limit is reached: drinks, or days since the reset."""
-        if self.limit and self.used >= self.limit:
-            return True
-        days = self.days(now)
-        return bool(self.max_days and days is not None and days >= self.max_days)
+    def expired(self, today: date) -> bool:
+        """True from the expiry day on."""
+        return self.expires is not None and today >= self.expires
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        return {
+            "replaced": None if self.replaced is None else self.replaced.isoformat(),
+            "lifetime_days": self.lifetime_days,
+        }
 
     @classmethod
     def from_dict(cls, data: dict | None) -> WaterFilter:
-        return cls(**{k: v for k, v in (data or {}).items() if k in cls.__dataclass_fields__})
+        data = data or {}
+        replaced = data.get("replaced")
+        return cls(
+            replaced=date.fromisoformat(replaced) if isinstance(replaced, str) else None,
+            lifetime_days=int(data.get("lifetime_days", DEFAULT_LIFETIME_DAYS)),
+        )

@@ -60,7 +60,7 @@ RECORD_PROFILE_SCHEMA = vol.Schema(
         **ENTRY,
     }
 )
-RESET_FILTER_SCHEMA = vol.Schema({vol.Optional(ATTR_DATE): cv.datetime, **ENTRY})
+RESET_FILTER_SCHEMA = vol.Schema({vol.Optional(ATTR_DATE): cv.date, **ENTRY})
 EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, **ENTRY})
 IMPORT_SCHEMA = vol.Schema(
     {
@@ -137,12 +137,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(str(err)) from err
 
     async def reset_filter(call: ServiceCall) -> ServiceResponse:
-        when = call.data.get(ATTR_DATE)
-        if when is not None:
-            when = dt_util.as_utc(when if when.tzinfo else when.replace(tzinfo=dt_util.get_default_time_zone()))
-            if when.timestamp() > dt_util.utcnow().timestamp():
-                raise ServiceValidationError("The date is in the future")
-        return _engine(hass, call).reset_filter(None if when is None else when.timestamp())
+        day = call.data.get(ATTR_DATE)
+        if day is not None and day > dt_util.now().date():
+            raise ServiceValidationError("The date is in the future")
+        return _engine(hass, call).reset_filter(day)
 
     async def start_detection(call: ServiceCall) -> None:
         _engine(hass, call).set_detecting(True)

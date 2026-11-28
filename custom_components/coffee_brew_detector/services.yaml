@@ -134,9 +134,9 @@ import_profile:
 reset_filter:
   fields:
     date:
-      example: "2026-11-01 09:00:00"
+      example: "2026-10-02"
       selector:
-        datetime:
+        date:
     config_entry_id:
       selector:
         config_entry:
