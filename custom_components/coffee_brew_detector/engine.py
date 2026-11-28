@@ -33,6 +33,8 @@ from .detector import (
     Profile,
     Wave,
     WaveDetector,
+    export_profile,
+    import_profile_data,
     is_drink,
     match,
     quiet_seconds,
@@ -45,7 +47,7 @@ DRINK_EVENT = f"{DOMAIN}_drink"
 DETECT_PROFILE_EVENT = f"{DOMAIN}_detect_profile"
 
 IDLE_CONFIRM_S = 5.0  # detect_profile: idle must hold this long before waiting for the wave
-WAVE_TIMEOUT_S = 60.0  # detect_profile: give up when no wave starts within this time
+DEFAULT_TIMEOUT_S = 60.0  # detect_profile: give up when no wave starts within this time
 
 PHASE_WAITING_FOR_IDLE = "waiting_for_idle"
 PHASE_WAITING_FOR_WAVE = "waiting_for_wave"
@@ -72,6 +74,9 @@ class Learning:
 
     profile: str
     drink: bool
+    timeout_s: float = DEFAULT_TIMEOUT_S
+    settle_s: float | None = None  # None = the detector's learned quiet time
+    min_power_w: float | None = None  # None = no minimum while learning
     phase: str = PHASE_WAITING_FOR_IDLE
     idle_since: float | None = None
     idle_max_w: float = 0.0
@@ -127,7 +132,13 @@ class CoffeeEngine:
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
         self.profiles = {
-            name: Profile(name=name, drink=p["drink"], examples=p["examples"])
+            name: Profile(
+                name=name,
+                drink=p["drink"],
+                examples=p["examples"],
+                min_power_w=p.get("min_power_w"),
+                settle_s=p.get("settle_s"),
+            )
             for name, p in stored.get("profiles", {}).items()
         }
         for p in self.profiles.values():  # examples saved before the cap was lowered
@@ -157,6 +168,8 @@ class CoffeeEngine:
         """Apply the learned idle level and valley length to the running detector."""
         self.detector.start_w = start_threshold(self.idle_max_w)
         self.detector.quiet_s = quiet_seconds(self.profiles)
+        if self.learning and self.learning.settle_s is not None:
+            self.detector.quiet_s = self.learning.settle_s
 
     # ---- sampling --------------------------------------------------------
 
@@ -220,9 +233,24 @@ class CoffeeEngine:
 
     # ---- detect_profile --------------------------------------------------
 
-    def detect_profile(self, profile: str, drink: bool) -> None:
-        """Learn a profile: wait for idle, record the next wave, stop by itself."""
-        self.learning = Learning(profile=profile, drink=drink)
+    def detect_profile(
+        self,
+        profile: str,
+        drink: bool,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+        settle_s: float | None = None,
+        min_power_w: float | None = None,
+    ) -> None:
+        """Learn a profile: wait for idle, record the next wave, stop by itself.
+
+        timeout_s: how long to wait for the action once idle is confirmed.
+        settle_s: how long the machine must be idle after the wave before it is saved.
+        min_power_w: waves that peak lower are not learned, and later not counted as this profile.
+        """
+        self.learning = Learning(
+            profile=profile, drink=drink, timeout_s=timeout_s, settle_s=settle_s, min_power_w=min_power_w
+        )
+        self._retune()
         self._notify()
 
     def cancel_detect_profile(self) -> bool:
@@ -242,7 +270,7 @@ class CoffeeEngine:
             if ts - learn.idle_since >= IDLE_CONFIRM_S:
                 self.idle_max_w = learn.idle_max_w
                 self._retune()
-                learn.phase, learn.deadline = PHASE_WAITING_FOR_WAVE, ts + WAVE_TIMEOUT_S
+                learn.phase, learn.deadline = PHASE_WAITING_FOR_WAVE, ts + learn.timeout_s
                 self._notify()
         elif learn.phase == PHASE_WAITING_FOR_WAVE and self.detector.active:
             learn.phase = PHASE_RECORDING
@@ -261,13 +289,16 @@ class CoffeeEngine:
             p = Profile(name=learn.profile, drink=learn.drink)
             self.profiles[learn.profile] = p
         p.drink = learn.drink
+        if learn.min_power_w is not None:
+            p.min_power_w = learn.min_power_w
+        if learn.settle_s is not None:
+            p.settle_s = learn.settle_s
         p.examples.append(dict(wave.features))
         wave.profile, wave.source, wave.distance = learn.profile, "learned", 0.0
         if new:
             for cb in list(self._profile_listeners):
                 cb(learn.profile)
         self._count(wave, learn.profile)
-        self._retune()
         self._finish_learning("saved", wave)
 
     def _finish_learning(self, result: str, wave: Wave | None = None) -> None:
@@ -276,6 +307,7 @@ class CoffeeEngine:
         if wave is not None:
             data |= {"examples": len(self.profiles[learn.profile].examples), "features": dict(wave.features)}
         self.hass.bus.async_fire(DETECT_PROFILE_EVENT, data)
+        self._retune()
         self._save()
         self._notify()
 
@@ -283,7 +315,11 @@ class CoffeeEngine:
 
     def _handle(self, wave: Wave) -> None:
         match(wave, self.profiles)
-        if self.learning and self.learning.phase == PHASE_RECORDING:
+        learn = self.learning
+        too_small = learn and learn.min_power_w is not None and wave.features["peak_w"] < learn.min_power_w
+        if learn and learn.phase == PHASE_RECORDING and too_small:
+            learn.phase = PHASE_WAITING_FOR_WAVE  # not the action; keep waiting until the timeout
+        if learn and learn.phase == PHASE_RECORDING:
             self._learn(wave)
         elif wave.profile:
             self._count(wave, wave.profile)
@@ -364,6 +400,37 @@ class CoffeeEngine:
         self._save()
         self._notify()
         return {"profile": profile, "previous": previous, "count": count}
+
+    def export_profile(self, profile: str) -> dict | None:
+        """The profile as portable data, or None when it does not exist."""
+        p = self.profiles.get(profile)
+        return export_profile(p) if p else None
+
+    def import_profile(self, data: object, name: str | None = None, replace: bool = False) -> dict:
+        """Add an exported profile. An existing profile gets the examples added, or replaced.
+
+        Raises ValueError when the data is not a valid exported profile.
+        """
+        incoming = import_profile_data(data, name)
+        p = self.profiles.get(incoming.name)
+        created = p is None
+        if created:
+            self.profiles[incoming.name] = incoming
+            for cb in list(self._profile_listeners):
+                cb(incoming.name)
+        else:
+            p.drink = incoming.drink
+            p.min_power_w = incoming.min_power_w if incoming.min_power_w is not None else p.min_power_w
+            p.settle_s = incoming.settle_s if incoming.settle_s is not None else p.settle_s
+            p.examples = incoming.examples if replace else [*p.examples, *incoming.examples]
+        self._retune()
+        self._save()
+        self._notify()
+        return {
+            "profile": incoming.name,
+            "created": created,
+            "examples": len(self.profiles[incoming.name].examples),
+        }
 
     def delete_profile(self, profile: str, keep_counter: bool = False) -> bool:
         """Forget a profile. Unless keep_counter, its count and counter entity go too."""

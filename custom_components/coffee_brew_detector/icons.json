@@ -42,6 +42,12 @@
     },
     "set_count": {
       "service": "mdi:counter"
+    },
+    "export_profile": {
+      "service": "mdi:export"
+    },
+    "import_profile": {
+      "service": "mdi:import"
     }
   }
 }

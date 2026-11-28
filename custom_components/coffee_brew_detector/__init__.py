@@ -15,17 +15,24 @@ from .const import (
     ATTR_COUNT,
     ATTR_DRINK,
     ATTR_KEEP_COUNTER,
+    ATTR_MIN_POWER,
     ATTR_PROFILE,
+    ATTR_PROFILE_DATA,
+    ATTR_REPLACE,
+    ATTR_SETTLE_TIME,
+    ATTR_TIMEOUT,
     DOMAIN,
     SERVICE_CANCEL_DETECT_PROFILE,
     SERVICE_DELETE_PROFILE,
     SERVICE_DETECT_PROFILE,
+    SERVICE_EXPORT_PROFILE,
+    SERVICE_IMPORT_PROFILE,
     SERVICE_LABEL,
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
 )
-from .engine import CoffeeEngine
+from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
@@ -37,8 +44,25 @@ PROFILE_NAME = vol.All(cv.string, vol.Strip, vol.Length(min=1))
 ENTRY = {vol.Optional(ATTR_CONFIG_ENTRY): cv.string}
 
 ENTRY_SCHEMA = vol.Schema(ENTRY)
+SECONDS = vol.All(vol.Coerce(float), vol.Range(min=1, max=3600))
 DETECT_PROFILE_SCHEMA = vol.Schema(
-    {vol.Required(ATTR_PROFILE): PROFILE_NAME, vol.Required(ATTR_DRINK): cv.boolean, **ENTRY}
+    {
+        vol.Required(ATTR_PROFILE): PROFILE_NAME,
+        vol.Required(ATTR_DRINK): cv.boolean,
+        vol.Optional(ATTR_TIMEOUT, default=DEFAULT_TIMEOUT_S): SECONDS,
+        vol.Optional(ATTR_SETTLE_TIME): SECONDS,
+        vol.Optional(ATTR_MIN_POWER): vol.All(vol.Coerce(float), vol.Range(min=0, max=5000)),
+        **ENTRY,
+    }
+)
+EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, **ENTRY})
+IMPORT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PROFILE_DATA): dict,
+        vol.Optional(ATTR_PROFILE): PROFILE_NAME,
+        vol.Optional(ATTR_REPLACE, default=False): cv.boolean,
+        **ENTRY,
+    }
 )
 LABEL_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, vol.Optional(ATTR_DRINK): cv.boolean, **ENTRY})
 DELETE_SCHEMA = vol.Schema(
@@ -69,7 +93,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         engine = _engine(hass, call)
         if not engine.detecting:
             raise ServiceValidationError("Detection is paused; call start_detection first")
-        engine.detect_profile(call.data[ATTR_PROFILE], call.data[ATTR_DRINK])
+        engine.detect_profile(
+            call.data[ATTR_PROFILE],
+            call.data[ATTR_DRINK],
+            timeout_s=call.data[ATTR_TIMEOUT],
+            settle_s=call.data.get(ATTR_SETTLE_TIME),
+            min_power_w=call.data.get(ATTR_MIN_POWER),
+        )
 
     async def cancel_detect_profile(call: ServiceCall) -> None:
         if not _engine(hass, call).cancel_detect_profile():
@@ -91,6 +121,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if not _engine(hass, call).delete_profile(call.data[ATTR_PROFILE], call.data[ATTR_KEEP_COUNTER]):
             raise ServiceValidationError(f"No profile named {call.data[ATTR_PROFILE]}")
 
+    async def export_profile(call: ServiceCall) -> ServiceResponse:
+        result = _engine(hass, call).export_profile(call.data[ATTR_PROFILE])
+        if result is None:
+            raise ServiceValidationError(f"No profile named {call.data[ATTR_PROFILE]}")
+        return result
+
+    async def import_profile(call: ServiceCall) -> ServiceResponse:
+        try:
+            return _engine(hass, call).import_profile(
+                call.data[ATTR_PROFILE_DATA], call.data.get(ATTR_PROFILE), call.data[ATTR_REPLACE]
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
     async def start_detection(call: ServiceCall) -> None:
         _engine(hass, call).set_detecting(True)
 
@@ -103,6 +147,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(DOMAIN, SERVICE_LABEL, label, schema=LABEL_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_SET_COUNT, set_count, schema=SET_COUNT_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_DELETE_PROFILE, delete_profile, schema=DELETE_SCHEMA)
+    register(
+        DOMAIN, SERVICE_EXPORT_PROFILE, export_profile, schema=EXPORT_SCHEMA, supports_response=SupportsResponse.ONLY
+    )
+    register(
+        DOMAIN,
+        SERVICE_IMPORT_PROFILE,
+        import_profile,
+        schema=IMPORT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     register(DOMAIN, SERVICE_START_DETECTION, start_detection, schema=ENTRY_SCHEMA)
     register(DOMAIN, SERVICE_STOP_DETECTION, stop_detection, schema=ENTRY_SCHEMA)
     return True

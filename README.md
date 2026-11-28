@@ -24,7 +24,8 @@
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
-- [Recording profiles](#recording-profiles)
+- [Learning profiles](#learning-profiles)
+- [Sharing profiles](#sharing-profiles)
 - [Entities](#entities)
 - [Actions](#actions)
 - [Events](#events)
@@ -121,6 +122,14 @@ data:
   drink: true
 ```
 
+Optional fields:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `timeout` | `60` s | How long to wait for the action once the machine is idle. |
+| `settle_time` | `30` s | How long the machine must be idle after the action before the wave is saved. Use more for an action with long pauses. Saved with the profile, so normal detection waits as long. |
+| `min_power` | learned | A wave must peak at least this high (W) to be learned, and later to count as this profile. Without it, half the smallest peak of the profile's examples is used. |
+
 The **Profile** sensor shows `waiting_for_idle`, `waiting_for_wave` and `recording`
 while it works. When it is done, a `coffee_brew_detector_detect_profile` event reports
 `saved`, `timeout` (no action within a minute) or `cancelled`. Call
@@ -141,6 +150,53 @@ data:
   count: 1
 ```
 
+## Sharing profiles
+
+**Export profile** returns a profile as data, and **Import profile** reads the same data
+back. Use it as a backup before deleting a profile, to copy profiles to a second coffee
+maker of the same model, or to share them with someone who has the same machine.
+
+```yaml
+action: coffee_brew_detector.export_profile
+data:
+  profile: Cup
+```
+
+returns:
+
+```yaml
+format: coffee_brew_detector.profile
+version: 1
+name: Cup
+drink: true
+min_power_w: null
+settle_s: null
+examples:
+  - peak_w: 1353.3
+    energy_wh: 10.71
+    duration_s: 50.4
+    above_heater_s: 27.7
+    above_powerup_s: 0
+    since_prev_s: 84.4
+    start_w: 14.6
+    peaks: 2
+    longest_valley_s: 4
+```
+
+Paste that under `profile_data` to import it:
+
+```yaml
+action: coffee_brew_detector.import_profile
+data:
+  profile_data:
+    format: coffee_brew_detector.profile
+    version: 1
+    name: Cup
+    # ...the rest of the exported data
+```
+
+Counts are not part of a profile and are not exported.
+
 ## Entities
 
 Each coffee maker is one device with these entities:
@@ -158,8 +214,10 @@ one coffee maker.
 
 | Action | Fields | Description |
 | --- | --- | --- |
-| `detect_profile` | `profile`, `drink` (both required) | Learn a profile from the next action, then stop by itself. Creates the profile and its counter when the name is new; adds an example otherwise. |
+| `detect_profile` | `profile`, `drink` (required); `timeout`, `settle_time`, `min_power` (optional) | Learn a profile from the next action, then stop by itself. Creates the profile and its counter when the name is new; adds an example otherwise. |
 | `cancel_detect_profile` | | Stop a running profile detection without saving. |
+| `export_profile` | `profile` | Return a profile as data (see [Sharing profiles](#sharing-profiles)). |
+| `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
 | `label_wave` | `profile`, `drink` (optional) | Add the last wave as an example of a profile, for example one that was not recognised. |
 | `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counter. With `keep_counter: true` the counter and its count stay. |

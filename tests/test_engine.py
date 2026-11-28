@@ -11,12 +11,12 @@ from conftest import curve
 pytest.importorskip("homeassistant")
 
 from custom_components.coffee_brew_detector.engine import (
+    DEFAULT_TIMEOUT_S,
     DETECT_PROFILE_EVENT,
     DRINK_EVENT,
     PHASE_RECORDING,
     PHASE_WAITING_FOR_IDLE,
     PHASE_WAITING_FOR_WAVE,
-    WAVE_TIMEOUT_S,
     CoffeeEngine,
 )
 
@@ -80,9 +80,9 @@ def test_detect_profile_waits_for_a_running_wave_to_end(engine):
 def test_detect_profile_times_out_without_a_wave(engine):
     engine.detect_profile("Espresso", drink=True)
     t = feed(engine, curve((6, IDLE)))
-    engine._check_timeout(t + WAVE_TIMEOUT_S - 5)
+    engine._check_timeout(t + DEFAULT_TIMEOUT_S - 5)
     assert engine.learning is not None
-    engine._check_timeout(t + WAVE_TIMEOUT_S)
+    engine._check_timeout(t + DEFAULT_TIMEOUT_S)
     assert engine.learning is None
     (ev,) = events(engine, DETECT_PROFILE_EVENT)
     assert ev["result"] == "timeout"
@@ -167,3 +167,70 @@ async def test_old_examples_are_capped_on_load(engine):
     ):
         await engine.async_start()
     assert engine.profiles["Power up"].examples[0]["since_prev_s"] == 300
+
+
+def learn_cup(engine, start=1_000_000.0, **options):
+    engine.detect_profile("Cup", drink=True, **options)
+    t = feed(engine, curve((6, IDLE), start=start))
+    t = feed(engine, curve(*CUP, start=t))
+    return feed(engine, curve((70, IDLE), start=t))
+
+
+def test_custom_timeout(engine):
+    engine.detect_profile("Cup", drink=True, timeout_s=10)
+    t = feed(engine, curve((6, IDLE)))
+    engine._check_timeout(t + 10)
+    assert events(engine, DETECT_PROFILE_EVENT)[0]["result"] == "timeout"
+
+
+def test_settle_time_keeps_a_long_pause_in_one_wave(engine):
+    engine.detect_profile("Long", drink=False, settle_s=60)
+    t = feed(engine, curve((6, IDLE)))
+    t = feed(engine, curve((10, 1200), (45, IDLE), (10, 1200), start=t))
+    assert engine.learning.phase == PHASE_RECORDING  # 45 s pause did not end the wave
+    feed(engine, curve((65, IDLE), start=t))
+    assert engine.learning is None
+    assert engine.profiles["Long"].settle_s == 60
+    assert engine.profiles["Long"].examples[0]["peaks"] == 2
+    assert engine.detector.quiet_s == 60  # kept for normal detection
+
+
+def test_min_power_skips_small_waves_while_learning(engine):
+    engine.detect_profile("Cup", drink=True, min_power_w=100)
+    t = feed(engine, curve((6, IDLE)))
+    t = feed(engine, curve((2, 8), (35, IDLE), start=t))  # blip: ignored
+    assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
+    t = feed(engine, curve(*CUP, start=t))
+    feed(engine, curve((35, IDLE), start=t))
+    assert engine.profiles["Cup"].min_power_w == 100
+    assert engine.profiles["Cup"].examples[0]["peak_w"] == 1300
+
+
+def test_export_then_import_on_another_engine(engine):
+    learn_cup(engine, min_power_w=50)
+    data = engine.export_profile("Cup")
+    assert data["format"] == "coffee_brew_detector.profile"
+    assert engine.export_profile("Nope") is None
+
+    entry = MagicMock()
+    entry.data, entry.options, entry.entry_id = {"power_entity": "sensor.p2"}, {}, "entry2"
+    other = CoffeeEngine(MagicMock(), entry)
+    other._save = lambda: None
+    added = []
+    other.add_profile_listener(added.append)
+    assert other.import_profile(data) == {"profile": "Cup", "created": True, "examples": 1}
+    assert added == ["Cup"]
+    assert other.export_profile("Cup") == data
+
+
+def test_import_adds_or_replaces_examples(engine):
+    learn_cup(engine)
+    data = engine.export_profile("Cup")
+    assert engine.import_profile(data)["examples"] == 2
+    assert engine.import_profile(data, replace=True)["examples"] == 1
+    assert engine.import_profile(data, name="Cup kitchen")["created"] is True
+
+
+def test_import_rejects_bad_data(engine):
+    with pytest.raises(ValueError, match="format"):
+        engine.import_profile({"name": "x"})

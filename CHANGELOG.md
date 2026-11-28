@@ -10,7 +10,12 @@ All notable changes to this project are documented here. The format follows
 - `detect_profile` action: call it while the machine is idle, do the action, and it records the
   wave and stops by itself once the machine is idle again. It cancels when no action starts
   within a minute. A `coffee_brew_detector_detect_profile` event reports the result.
+- `detect_profile` options: `timeout` (default 60 s), `settle_time` (idle time that ends the
+  wave, default 30 s, saved with the profile) and `min_power` (lowest peak to learn and later
+  count the profile; default half the smallest example peak).
 - `cancel_detect_profile` action.
+- `export_profile` and `import_profile` actions, sharing one data format, to back up, copy or
+  share profiles. Import adds examples to an existing profile, or replaces them.
 - `set_count` action to correct a profile's lifetime count.
 - The idle level is learned: a wave starts 3 W above the highest idle reading (at least 5 W).
 - A wave must reach half the smallest peak of a profile to match it, so small standby blips

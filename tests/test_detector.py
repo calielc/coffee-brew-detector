@@ -6,6 +6,7 @@ import pytest
 
 from conftest import curve
 from detector import (
+    EXPORT_FORMAT,
     QUIET_S,
     START_W,
     Profile,
@@ -13,6 +14,8 @@ from detector import (
     WaveDetector,
     count_peaks,
     distance,
+    export_profile,
+    import_profile_data,
     match,
     quiet_seconds,
     start_threshold,
@@ -134,3 +137,44 @@ def test_no_profiles_means_unknown():
     (wave,) = run(curve((10, IDLE), (20, 1300), (40, IDLE)))
     match(wave, {})
     assert wave.profile is None
+
+
+def test_min_power_overrides_the_learned_floor():
+    rinse = _profile("Rinsing off", curve((10, IDLE), *RINSE))
+    assert rinse.floor_w == pytest.approx(24)
+    rinse.min_power_w = 60
+    (again,) = run(curve((10, IDLE), *RINSE, (40, IDLE)))
+    match(again, {"Rinsing off": rinse})
+    assert again.profile is None
+
+
+def test_settle_time_raises_quiet_seconds():
+    p = Profile("x", False, [{"peak_w": 50}], settle_s=90)
+    assert quiet_seconds({"x": p}) == 90
+
+
+@pytest.mark.parametrize(
+    ("data", "error"),
+    [
+        ("nope", "format"),
+        ({"format": "other"}, "format"),
+        ({"format": EXPORT_FORMAT, "version": 99}, "version"),
+        ({"format": EXPORT_FORMAT, "version": 1, "name": " "}, "name"),
+        ({"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": []}, "examples"),
+        ({"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"energy_wh": 1}]}, "peak_w"),
+        (
+            {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1}], "settle_s": -1},
+            "settle_s",
+        ),
+    ],
+)
+def test_import_profile_data_rejects(data, error):
+    with pytest.raises(ValueError, match=error):
+        import_profile_data(data)
+
+
+def test_export_import_round_trip():
+    p = Profile("Cup", True, [{"peak_w": 1300.0, "energy_wh": 10.7}], min_power_w=100.0, settle_s=45.0)
+    data = export_profile(p)
+    assert import_profile_data(data) == p
+    assert import_profile_data(data, name="Cup 2").name == "Cup 2"

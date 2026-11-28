@@ -10,6 +10,31 @@ detect_profile:
       example: true
       selector:
         boolean:
+    timeout:
+      default: 60
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    settle_time:
+      example: 30
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    min_power:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
     config_entry_id:
       selector:
         config_entry:
@@ -77,6 +102,35 @@ set_count:
           min: 0
           max: 1000000
           mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+export_profile:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+import_profile:
+  fields:
+    profile_data:
+      required: true
+      selector:
+        object:
+    profile:
+      example: Cup (kitchen)
+      selector:
+        text:
+    replace:
+      default: false
+      selector:
+        boolean:
     config_entry_id:
       selector:
         config_entry:

@@ -57,9 +57,18 @@ class Profile:
     name: str
     drink: bool
     examples: list[dict[str, float]] = field(default_factory=list)
+    min_power_w: float | None = None  # set by the user; None = learned from the examples
+    settle_s: float | None = None  # idle time that ends this profile's wave; None = default
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    @property
+    def floor_w(self) -> float:
+        """Lowest peak a wave needs to count as this profile."""
+        if self.min_power_w is not None:
+            return self.min_power_w
+        return MIN_PEAK_FRACTION * self.min_peak_w
 
     @property
     def min_peak_w(self) -> float:
@@ -141,7 +150,8 @@ def quiet_seconds(profiles: dict[str, Profile]) -> float:
     several peaks and valleys stays one wave.
     """
     longest = max((p.longest_valley_s for p in profiles.values()), default=0.0)
-    return max(QUIET_S, longest + VALLEY_MARGIN_S)
+    settle = max((p.settle_s or 0.0 for p in profiles.values()), default=0.0)
+    return max(QUIET_S, longest + VALLEY_MARGIN_S, settle)
 
 
 class WaveDetector:
@@ -198,13 +208,13 @@ class WaveDetector:
 def match(wave: Wave, profiles: dict[str, Profile]) -> None:
     """Set wave.profile/distance from the nearest example (None if none is close).
 
-    A profile is only a candidate when the wave reaches MIN_PEAK_FRACTION of
-    that profile's smallest example peak, so small idle blips never match.
+    A profile is only a candidate when the wave reaches the profile's floor (its
+    minimum power, or half its smallest example peak), so idle blips never match.
     """
     best_name, best_d = None, math.inf
     peak = wave.features["peak_w"]
     for p in profiles.values():
-        if peak < MIN_PEAK_FRACTION * p.min_peak_w:
+        if peak < p.floor_w:
             continue
         for ex in p.examples:
             d = distance(wave.features, ex)
@@ -216,6 +226,58 @@ def match(wave: Wave, profiles: dict[str, Profile]) -> None:
         return
     wave.distance = round(best_d, 2)
     wave.profile = best_name if best_d <= MAX_DISTANCE else None
+
+
+EXPORT_FORMAT = "coffee_brew_detector.profile"
+EXPORT_VERSION = 1
+
+
+def export_profile(p: Profile) -> dict:
+    """A profile as portable data; import_profile_data reads it back."""
+    return {
+        "format": EXPORT_FORMAT,
+        "version": EXPORT_VERSION,
+        "name": p.name,
+        "drink": p.drink,
+        "min_power_w": p.min_power_w,
+        "settle_s": p.settle_s,
+        "examples": [dict(ex) for ex in p.examples],
+    }
+
+
+def _optional_number(data: dict, key: str) -> float | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        raise ValueError(f"{key} must be a number of 0 or more")
+    return float(value)
+
+
+def import_profile_data(data: object, name: str | None = None) -> Profile:
+    """Read exported profile data. Raises ValueError when it is not valid."""
+    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
+        raise ValueError(f"Not an exported profile (format must be {EXPORT_FORMAT})")
+    if data.get("version") != EXPORT_VERSION:
+        raise ValueError(f"Unsupported profile version {data.get('version')}; this version reads {EXPORT_VERSION}")
+    name = (name or data.get("name") or "").strip()
+    if not name:
+        raise ValueError("The profile has no name")
+    examples = data.get("examples")
+    if not isinstance(examples, list) or not examples:
+        raise ValueError("The profile has no examples")
+    clean = []
+    for ex in examples:
+        if not isinstance(ex, dict) or not isinstance(ex.get("peak_w"), int | float):
+            raise ValueError("Each example needs at least peak_w")
+        clean.append({k: float(v) for k, v in ex.items() if isinstance(v, int | float) and not isinstance(v, bool)})
+    return Profile(
+        name=name,
+        drink=bool(data.get("drink", False)),
+        examples=clean,
+        min_power_w=_optional_number(data, "min_power_w"),
+        settle_s=_optional_number(data, "settle_s"),
+    )
 
 
 def is_drink(wave: Wave, profiles: dict[str, Profile]) -> bool:
