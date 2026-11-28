@@ -83,9 +83,11 @@
 
 ### Manual
 
-1. Copy `custom_components/coffee_brew_detector` into the `custom_components` folder of
-   your Home Assistant configuration.
-2. Restart Home Assistant.
+1. Download `coffee_brew_detector.zip` from the
+   [latest release](https://github.com/calielc/coffee-brew-detector/releases/latest).
+2. Unzip it into `custom_components/coffee_brew_detector` in your Home Assistant
+   configuration folder.
+3. Restart Home Assistant.
 
 ## Configuration
 
@@ -289,6 +291,21 @@ python -m venv .venv
 Python; the engine tests need the `homeassistant` package. CI runs the same checks plus
 [hassfest](https://developers.home-assistant.io/blog/2020/04/16/hassfest/) and the HACS
 validation on every push and pull request.
+
+### Releases
+
+Every pull request is squash merged into `main`, and every merge makes a release with a
+new [semantic version](https://semver.org/). The pull request title picks the version, in
+the [Conventional Commits](https://www.conventionalcommits.org/) form:
+
+| Title | Version | Example |
+| --- | --- | --- |
+| `feat!: ...` or a `BREAKING CHANGE:` line | major | 0.2.1 → 1.0.0 |
+| `feat: ...` | minor | 0.2.1 → 0.3.0 |
+| `fix: ...`, `docs: ...`, `ci: ...` or any other type | patch | 0.2.1 → 0.2.2 |
+
+A check rejects titles that do not have this form. The release workflow writes the version
+into the manifest of the release zip; the manifest in the repository stays at `0.0.0`.
 
 `tools/` has scripts that replay recorded power data through the detector. The input is a
 JSON list of `[unix_seconds, watts]` pairs, for example exported from the power sensor's
