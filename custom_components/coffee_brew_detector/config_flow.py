@@ -6,13 +6,14 @@ from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
-import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import voluptuous as vol
 
 from .const import (
     CONF_PLUG_HOST,
@@ -42,7 +43,9 @@ def _poll_schema(host: str | None, seconds: int) -> vol.Schema:
         {
             vol.Optional(CONF_PLUG_HOST, description={"suggested_value": host}): str,
             vol.Required(CONF_POLL_SECONDS, default=seconds): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=0.5, max=10, step=0.5, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="s")
+                selector.NumberSelectorConfig(
+                    min=0.5, max=10, step=0.5, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="s"
+                )
             ),
         }
     )

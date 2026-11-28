@@ -1,14 +1,21 @@
-label_wave:
+detect_profile:
   fields:
     profile:
       required: true
-      example: Cup
+      example: Espresso
       selector:
         text:
     drink:
+      required: true
       example: true
       selector:
         boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+cancel_detect_profile:
+  fields:
     config_entry_id:
       selector:
         config_entry:
@@ -17,19 +24,18 @@ delete_profile:
   fields:
     profile:
       required: true
+      example: Rinsing off
       selector:
         text:
+    keep_counter:
+      default: false
+      selector:
+        boolean:
     config_entry_id:
       selector:
         config_entry:
           integration: coffee_brew_detector
-start_recording:
-  fields:
-    config_entry_id:
-      selector:
-        config_entry:
-          integration: coffee_brew_detector
-stop_recording:
+label_wave:
   fields:
     profile:
       required: true
@@ -37,7 +43,6 @@ stop_recording:
       selector:
         text:
     drink:
-      required: true
       example: true
       selector:
         boolean:

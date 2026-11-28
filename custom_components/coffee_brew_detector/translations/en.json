@@ -49,6 +49,8 @@
       "profile": {
         "name": "Profile",
         "state": {
+          "waiting_for_idle": "Waiting for idle",
+          "waiting_for_wave": "Waiting for wave",
           "recording": "Recording",
           "detecting": "Detecting",
           "unknown": "Unknown"
@@ -57,9 +59,37 @@
     }
   },
   "services": {
+    "detect_profile": {
+      "name": "Detect profile",
+      "description": "Learn a profile from the next action. Call it while the machine is idle, then do the action. It waits for idle, records the wave and stops by itself once the machine has been idle again. If no action starts within a minute, it cancels.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "For example Cup, Espresso or Power up. A new name creates the profile; an existing one gets another example."
+        },
+        "drink": {
+          "name": "Is a drink",
+          "description": "Count this profile as a drink."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "cancel_detect_profile": {
+      "name": "Cancel profile detection",
+      "description": "Stop a running profile detection without saving anything.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
     "label_wave": {
       "name": "Label wave",
-      "description": "Teach a profile from the recorded waves, or from the last wave when nothing was recorded.",
+      "description": "Teach a profile from the last wave, for example one that was not recognised.",
       "fields": {
         "profile": {
           "name": "Profile",
@@ -77,39 +107,15 @@
     },
     "delete_profile": {
       "name": "Delete profile",
-      "description": "Forget a profile and its examples. Counters stay.",
+      "description": "Forget a profile and its examples. Its counter is removed too, unless you keep it.",
       "fields": {
         "profile": {
           "name": "Profile",
           "description": "Profile to delete."
         },
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
-    "start_recording": {
-      "name": "Start recording",
-      "description": "The next waves are kept apart until you label them, instead of being counted.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
-    "stop_recording": {
-      "name": "Stop recording",
-      "description": "Stop recording and label the recorded waves as a profile.",
-      "fields": {
-        "profile": {
-          "name": "Profile",
-          "description": "Label the recorded waves as this profile. A new name creates the profile."
-        },
-        "drink": {
-          "name": "Is a drink",
-          "description": "Count this profile as a drink."
+        "keep_counter": {
+          "name": "Keep counter",
+          "description": "Keep the counter entity and its count."
         },
         "config_entry_id": {
           "name": "Coffee maker",
