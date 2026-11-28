@@ -49,6 +49,8 @@
       "profile": {
         "name": "Profile",
         "state": {
+          "waiting_for_idle": "Waiting for idle",
+          "waiting_for_wave": "Waiting for wave",
           "recording": "Recording",
           "detecting": "Detecting",
           "unknown": "Unknown"
@@ -57,18 +59,40 @@
     }
   },
   "services": {
-    "label_wave": {
-      "name": "Label wave",
-      "description": "Teach a profile from the recorded waves, or from the last wave when nothing was recorded.",
+    "detect_profile": {
+      "name": "Detect profile",
+      "description": "Learn a profile from the next action. Call it while the machine is idle, then do the action. It waits for idle, records the wave and stops by itself once the machine has been idle again. If no action starts within a minute, it cancels.",
       "fields": {
         "profile": {
           "name": "Profile",
-          "description": "For example Cup, Espresso or Power-up. A new name creates the profile."
+          "description": "For example Cup, Espresso or Power up. A new name creates the profile; an existing one gets another example."
         },
         "drink": {
           "name": "Is a drink",
-          "description": "Count this profile as a drink. New profiles default to yes."
+          "description": "Count this profile as a drink."
         },
+        "timeout": {
+          "name": "Timeout",
+          "description": "How long to wait for the action once the machine is idle. Default 60 s."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "How long the machine must be idle after the action before the wave is saved. Default 30 s, or longer when a profile has long pauses. Saved with the profile."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "cancel_detect_profile": {
+      "name": "Cancel profile detection",
+      "description": "Stop a running profile detection without saving anything.",
+      "fields": {
         "config_entry_id": {
           "name": "Coffee maker",
           "description": "Needed only with more than one coffee maker."
@@ -77,39 +101,15 @@
     },
     "delete_profile": {
       "name": "Delete profile",
-      "description": "Forget a profile and its examples. Counters stay.",
+      "description": "Forget a profile and its examples. Its counter is removed too, unless you keep it.",
       "fields": {
         "profile": {
           "name": "Profile",
           "description": "Profile to delete."
         },
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
-    "start_recording": {
-      "name": "Start recording",
-      "description": "The next waves are kept apart until you label them, instead of being counted.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
-    "stop_recording": {
-      "name": "Stop recording",
-      "description": "Stop recording and label the recorded waves as a profile.",
-      "fields": {
-        "profile": {
-          "name": "Profile",
-          "description": "Label the recorded waves as this profile. A new name creates the profile."
-        },
-        "drink": {
-          "name": "Is a drink",
-          "description": "Count this profile as a drink."
+        "keep_counter": {
+          "name": "Keep counter",
+          "description": "Keep the counter entity and its count."
         },
         "config_entry_id": {
           "name": "Coffee maker",
@@ -131,6 +131,60 @@
       "name": "Stop detection",
       "description": "Pause watching the power, for example while descaling. Nothing is counted until detection starts again.",
       "fields": {
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "set_count": {
+      "name": "Set count",
+      "description": "Set a profile's lifetime count, for example to correct a wave that was counted by mistake.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile whose counter to set."
+        },
+        "count": {
+          "name": "Count",
+          "description": "The new lifetime count."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "export_profile": {
+      "name": "Export profile",
+      "description": "Return a profile as data, to keep as a backup or to import on another coffee maker.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile to export."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "import_profile": {
+      "name": "Import profile",
+      "description": "Add a profile from data made by Export profile. An existing profile gets the examples added, or replaced.",
+      "fields": {
+        "profile_data": {
+          "name": "Profile data",
+          "description": "The data returned by Export profile."
+        },
+        "profile": {
+          "name": "Profile name",
+          "description": "Import under this name instead of the exported one."
+        },
+        "replace": {
+          "name": "Replace examples",
+          "description": "Replace the examples of an existing profile instead of adding to them."
+        },
         "config_entry_id": {
           "name": "Coffee maker",
           "description": "Needed only with more than one coffee maker."

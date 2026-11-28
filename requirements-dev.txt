@@ -1,0 +1,4 @@
+homeassistant==2026.2.3
+pytest
+pytest-asyncio
+ruff

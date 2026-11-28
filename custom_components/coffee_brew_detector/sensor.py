@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
@@ -17,18 +18,25 @@ async def async_setup_entry(
 ) -> None:
     engine = entry.runtime_data
     async_add_entities([ProfileSensor(engine, "profile")])
-    known: set[str] = set()
+    known: dict[str, ProfileCounter] = {}
 
     @callback
     def add_counter(name: str) -> None:
         if name in known:
             return
-        known.add(name)
-        async_add_entities([ProfileCounter(engine, name)])
+        known[name] = ProfileCounter(engine, name)
+        async_add_entities([known[name]])
 
-    for name in sorted(engine.profiles):
+    @callback
+    def remove_counter(name: str) -> None:
+        counter = known.pop(name, None)
+        if counter is not None and counter.entity_id:
+            er.async_get(hass).async_remove(counter.entity_id)
+
+    for name in sorted(set(engine.profiles) | set(engine.counts_total)):
         add_counter(name)
     entry.async_on_unload(engine.add_profile_listener(add_counter))
+    entry.async_on_unload(engine.add_profile_removed_listener(remove_counter))
 
 
 class ProfileSensor(CoffeeEntity, SensorEntity):
@@ -37,8 +45,8 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         e = self.engine
-        if e.recording:
-            return "recording"
+        if e.learning:
+            return e.learning.phase
         if e.detector.active:
             return "detecting"
         if e.last_wave is None:
@@ -50,10 +58,15 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
         e = self.engine
         attrs: dict = {
             "detection": "on" if e.detecting else "paused",
-            "recording": e.recording,
-            "waves_recorded": len(e.recorded),
+            "detecting_profile": e.learning.profile if e.learning else None,
             "reading_source": e.source,
-            "profiles": {n: {"drinkable": p.drink, "examples": len(p.examples)} for n, p in e.profiles.items()},
+            "idle_max_w": e.idle_max_w,
+            "start_w": e.detector.start_w,
+            "quiet_s": e.detector.quiet_s,
+            "profiles": {
+                n: {"drinkable": p.drink, "examples": len(p.examples), "min_peak_w": p.min_peak_w}
+                for n, p in e.profiles.items()
+            },
         }
         wave = e.last_wave
         if wave is not None:
@@ -71,7 +84,7 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
     """Lifetime count of this profile."""
 
     _attr_native_unit_of_measurement = "times"
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
 
     def __init__(self, engine: CoffeeEngine, name: str) -> None:
         super().__init__(engine, f"count_{slugify(name)}")

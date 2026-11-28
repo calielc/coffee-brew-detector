@@ -12,6 +12,8 @@
       "profile": {
         "default": "mdi:waveform",
         "state": {
+          "waiting_for_idle": "mdi:timer-sand",
+          "waiting_for_wave": "mdi:timer-sand",
           "recording": "mdi:record-circle-outline",
           "detecting": "mdi:sine-wave",
           "unknown": "mdi:help-circle-outline"
@@ -20,14 +22,11 @@
     }
   },
   "services": {
-    "start_recording": {
-      "service": "mdi:record-circle-outline"
+    "detect_profile": {
+      "service": "mdi:waveform"
     },
-    "stop_recording": {
-      "service": "mdi:stop-circle-outline"
-    },
-    "label_wave": {
-      "service": "mdi:tag-outline"
+    "cancel_detect_profile": {
+      "service": "mdi:close-circle-outline"
     },
     "delete_profile": {
       "service": "mdi:delete-outline"
@@ -37,6 +36,15 @@
     },
     "stop_detection": {
       "service": "mdi:pause-circle-outline"
+    },
+    "set_count": {
+      "service": "mdi:counter"
+    },
+    "export_profile": {
+      "service": "mdi:export"
+    },
+    "import_profile": {
+      "service": "mdi:import"
     }
   }
 }
