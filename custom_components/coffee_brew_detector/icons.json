@@ -28,9 +28,6 @@
     "cancel_detect_profile": {
       "service": "mdi:close-circle-outline"
     },
-    "label_wave": {
-      "service": "mdi:tag-outline"
-    },
     "delete_profile": {
       "service": "mdi:delete-outline"
     },

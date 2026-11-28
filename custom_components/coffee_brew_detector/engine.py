@@ -347,46 +347,12 @@ class CoffeeEngine:
                 },
             )
 
-    def _uncount(self, wave: Wave) -> None:
-        name = wave.counted
-        if not name:
-            return
-        if self.counts_total.get(name, 0) > 0:
-            self.counts_total[name] -= 1
-        wave.counted = None
-
     def _log(self, wave: Wave) -> None:
         self.waves = [w for w in self.waves if w["id"] != wave.id]
         self.waves.append(wave.as_dict())
         del self.waves[:-WAVE_LOG_SIZE]
 
-    # ---- labels and profiles ---------------------------------------------
-
-    def label(self, profile: str, drink: bool | None) -> dict | None:
-        """Teach a profile from the last wave. Returns None when there is no wave yet."""
-        wave = self.last_wave
-        if wave is None:
-            return None
-        p = self.profiles.get(profile)
-        new = p is None
-        if new:
-            p = Profile(name=profile, drink=True if drink is None else drink)
-            self.profiles[profile] = p
-        elif drink is not None:
-            p.drink = drink
-        p.examples.append(dict(wave.features))
-        if new:
-            for cb in list(self._profile_listeners):
-                cb(profile)
-        was_counted = wave.counted is not None
-        self._uncount(wave)
-        wave.profile, wave.source, wave.distance = profile, "label", 0.0
-        self._count(wave, profile, announce=not was_counted)
-        self._log(wave)
-        self._retune()
-        self._save()
-        self._notify()
-        return {"profile": profile, "examples": len(p.examples), "example": dict(wave.features)}
+    # ---- profiles ------------------------------------------------------
 
     def set_count(self, profile: str, count: int) -> dict | None:
         """Set a profile's lifetime count, for example to correct a wrong count.

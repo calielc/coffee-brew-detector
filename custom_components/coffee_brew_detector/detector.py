@@ -43,7 +43,7 @@ class Wave:
     features: dict[str, float]
     profile: str | None = None
     distance: float | None = None
-    source: str = "auto"  # auto, label, learned
+    source: str = "auto"  # auto, learned
     counted: str | None = None  # profile this wave was counted under, if any
 
     def as_dict(self) -> dict:

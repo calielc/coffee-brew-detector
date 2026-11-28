@@ -29,13 +29,13 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - `delete_profile` also removes the profile's counter entity and count, unless `keep_counter`
   is set.
-- `label_wave` labels the last wave.
 - Profile counters use the `total` state class, so a corrected count is corrected in the
   statistics too.
 - Time since the previous wave counts as "long ago" after 5 minutes (was 10).
 
 ### Removed
 - `start_recording` and `stop_recording`, replaced by `detect_profile`.
+- `label_wave`: learning is done by `detect_profile` and count corrections by `set_count`.
 
 ## [0.1.0] - 2026-11-27
 

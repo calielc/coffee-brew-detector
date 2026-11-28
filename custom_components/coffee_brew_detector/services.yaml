@@ -60,21 +60,6 @@ delete_profile:
       selector:
         config_entry:
           integration: coffee_brew_detector
-label_wave:
-  fields:
-    profile:
-      required: true
-      example: Cup
-      selector:
-        text:
-    drink:
-      example: true
-      selector:
-        boolean:
-    config_entry_id:
-      selector:
-        config_entry:
-          integration: coffee_brew_detector
 start_detection:
   fields:
     config_entry_id:

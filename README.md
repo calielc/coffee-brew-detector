@@ -218,7 +218,6 @@ one coffee maker.
 | `cancel_detect_profile` | | Stop a running profile detection without saving. |
 | `export_profile` | `profile` | Return a profile as data (see [Sharing profiles](#sharing-profiles)). |
 | `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
-| `label_wave` | `profile`, `drink` (optional) | Add the last wave as an example of a profile, for example one that was not recognised. |
 | `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counter. With `keep_counter: true` the counter and its count stay. |
 | `start_detection` | | Resume detection. |

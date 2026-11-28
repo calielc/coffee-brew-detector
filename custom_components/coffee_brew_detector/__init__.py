@@ -27,7 +27,6 @@ from .const import (
     SERVICE_DETECT_PROFILE,
     SERVICE_EXPORT_PROFILE,
     SERVICE_IMPORT_PROFILE,
-    SERVICE_LABEL,
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
@@ -64,7 +63,6 @@ IMPORT_SCHEMA = vol.Schema(
         **ENTRY,
     }
 )
-LABEL_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, vol.Optional(ATTR_DRINK): cv.boolean, **ENTRY})
 DELETE_SCHEMA = vol.Schema(
     {vol.Required(ATTR_PROFILE): PROFILE_NAME, vol.Optional(ATTR_KEEP_COUNTER, default=False): cv.boolean, **ENTRY}
 )
@@ -105,12 +103,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if not _engine(hass, call).cancel_detect_profile():
             raise ServiceValidationError("No profile detection is running")
 
-    async def label(call: ServiceCall) -> ServiceResponse:
-        result = _engine(hass, call).label(call.data[ATTR_PROFILE], call.data.get(ATTR_DRINK))
-        if result is None:
-            raise ServiceValidationError("There is no wave to label yet")
-        return result
-
     async def set_count(call: ServiceCall) -> ServiceResponse:
         result = _engine(hass, call).set_count(call.data[ATTR_PROFILE], call.data[ATTR_COUNT])
         if result is None:
@@ -144,7 +136,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register = hass.services.async_register
     register(DOMAIN, SERVICE_DETECT_PROFILE, detect_profile, schema=DETECT_PROFILE_SCHEMA)
     register(DOMAIN, SERVICE_CANCEL_DETECT_PROFILE, cancel_detect_profile, schema=ENTRY_SCHEMA)
-    register(DOMAIN, SERVICE_LABEL, label, schema=LABEL_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_SET_COUNT, set_count, schema=SET_COUNT_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_DELETE_PROFILE, delete_profile, schema=DELETE_SCHEMA)
     register(

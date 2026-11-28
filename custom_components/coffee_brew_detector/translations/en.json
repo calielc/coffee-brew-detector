@@ -99,24 +99,6 @@
         }
       }
     },
-    "label_wave": {
-      "name": "Label wave",
-      "description": "Teach a profile from the last wave, for example one that was not recognised.",
-      "fields": {
-        "profile": {
-          "name": "Profile",
-          "description": "For example Cup, Espresso or Power-up. A new name creates the profile."
-        },
-        "drink": {
-          "name": "Is a drink",
-          "description": "Count this profile as a drink. New profiles default to yes."
-        },
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
     "delete_profile": {
       "name": "Delete profile",
       "description": "Forget a profile and its examples. Its counter is removed too, unless you keep it.",
