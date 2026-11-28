@@ -49,9 +49,7 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
             return e.learning.phase
         if e.detector.active:
             return "detecting"
-        if e.last_wave is None:
-            return None
-        return e.last_wave.profile or "unknown"
+        return "idle"  # the last wave's profile is in the last_profile attribute
 
     @property
     def extra_state_attributes(self) -> dict:

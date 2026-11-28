@@ -12,11 +12,11 @@
       "profile": {
         "default": "mdi:waveform",
         "state": {
+          "idle": "mdi:sleep",
           "waiting_for_idle": "mdi:timer-sand",
           "waiting_for_wave": "mdi:timer-sand",
           "recording": "mdi:record-circle-outline",
-          "detecting": "mdi:sine-wave",
-          "unknown": "mdi:help-circle-outline"
+          "detecting": "mdi:sine-wave"
         }
       }
     }

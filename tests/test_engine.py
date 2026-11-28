@@ -235,3 +235,17 @@ def test_import_adds_or_replaces_examples(engine):
 def test_import_rejects_bad_data(engine):
     with pytest.raises(ValueError, match="format"):
         engine.import_profile({"name": "x"})
+
+
+def test_profile_sensor_says_idle_between_waves(engine):
+    from custom_components.coffee_brew_detector.sensor import ProfileSensor
+
+    sensor = ProfileSensor(engine, "profile")
+    assert sensor.native_value == "idle"
+    t = feed(engine, curve(*CUP))
+    assert sensor.native_value == "detecting"
+    feed(engine, curve((35, IDLE), start=t))
+    assert sensor.native_value == "idle"
+    assert sensor.extra_state_attributes["last_profile"] is None  # nothing learned yet: unknown
+    engine.detect_profile("Cup", drink=True)
+    assert sensor.native_value == "waiting_for_idle"
