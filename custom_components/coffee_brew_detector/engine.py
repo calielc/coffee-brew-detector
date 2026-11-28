@@ -293,7 +293,7 @@ class CoffeeEngine:
             p.min_power_w = learn.min_power_w
         if learn.settle_s is not None:
             p.settle_s = learn.settle_s
-        p.examples.append(dict(wave.features))
+        p.examples.append({**wave.features, "curve": [list(point) for point in wave.curve]})
         wave.profile, wave.source, wave.distance = learn.profile, "learned", 0.0
         if new:
             for cb in list(self._profile_listeners):

@@ -50,17 +50,24 @@
 ## How it works
 
 1. **Waves.** The power is split into *waves*. A wave starts 3 W above the learned idle
-   level (at least 5 W) and ends after the machine has been idle for 30 s, or longer than
+   level, and at least at 10 W so the machine's idle twitches (up to about 8 W) never
+   start or extend a wave. It ends after the machine has been idle for 30 s, or longer than
    the longest pause inside any recorded profile. So an action with several peaks and
    valleys, such as a power-up followed by a preheat, stays one wave. Idle time at the
    end is trimmed off.
-2. **Features.** Each wave is described by its peak power, energy, duration, number of
-   peaks, the time above 1000 W (heater) and above 1600 W (power-up burst), the power at
-   the start, and the time since the previous wave (up to 5 minutes).
-3. **Matching.** A finished wave is compared with every recorded example. The nearest
-   example names the wave. A wave must reach at least half the smallest peak of a profile
-   to match it, so standby blips never count. When no example is close enough, the wave
-   stays *unknown* and is not counted.
+2. **Curves.** Each wave keeps its power curve, one reading every 0.5 s, and every
+   example of a profile keeps the curve it was learned from.
+3. **Matching.** The same action never gives exactly the same curve twice: a burst
+   comes a few seconds earlier, a brew runs a bit longer, the power is a little higher.
+   So a new wave is compared with each example using
+   [dynamic time warping](https://en.wikipedia.org/wiki/Dynamic_time_warping), which
+   stretches and shifts the curves in time to line them up first. The distance is the
+   average gap that is left, as a share of the peak: two cups are about 2.5% apart, a
+   cup and a power-up 14% or more. Up to 8% counts as a match; the nearest example
+   names the wave. A wave must also reach half the smallest peak of a profile, so
+   standby blips never count. When nothing is close enough, the wave stays *unknown*
+   and is not counted. Examples saved without a curve are compared on summary
+   features instead (peak, energy, duration, peaks, time above 1000 W and 1600 W).
 4. **Counting.** A matched wave adds one to its profile's counter. If the profile is
    drinkable, a drink event is fired.
 
@@ -183,6 +190,7 @@ examples:
     start_w: 14.6
     peaks: 2
     longest_valley_s: 4
+    curve: [[0, 14.6], [0.5, 14.6], [1, 620.3], ...]
 ```
 
 Paste that under `profile_data` to import it:
@@ -197,7 +205,10 @@ data:
     # ...the rest of the exported data
 ```
 
-Counts are not part of a profile and are not exported.
+Each example carries its curve, so an imported profile matches just as well as on the
+coffee maker it came from. Files exported without curves still import; those examples are
+compared on their summary features. Counts are not part of a profile and are not
+exported.
 
 ## Entities
 
@@ -206,7 +217,7 @@ Each coffee maker is one device with these entities:
 | Entity | Type | Description |
 | --- | --- | --- |
 | **Running** | Binary sensor | On while a wave is in progress. |
-| **Profile** | Sensor | The profile of the last wave, `unknown` when nothing matched, `detecting` while a wave is in progress, or the step of a running profile detection. Attributes show the profiles, the learned idle level, start power and wait time, the reading source, and the features and curve of the last wave. |
+| **Profile** | Sensor | The profile of the last wave, `unknown` when nothing matched, `detecting` while a wave is in progress, or the step of a running profile detection. Attributes show the profiles (with how many examples have a curve), the learned idle level, the start threshold (`start_threshold_w`) and wait time, the reading source, and the last wave: its features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
 | **&lt;Profile name&gt;** | Sensor | One per recorded profile: how many times it was counted in total (state class `total`, so a corrected count is also corrected in the statistics). Attributes show whether it is drinkable and how many examples it has. |
 
 ## Actions
