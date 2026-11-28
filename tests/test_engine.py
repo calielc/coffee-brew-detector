@@ -315,32 +315,45 @@ def test_deleting_a_profile_keeps_a_counter_another_profile_uses(engine):
     assert engine.counts_total["Cup"] == 3
 
 
-async def test_water_filter(engine):
+@pytest.mark.parametrize(("task", "interval"), [("filter", 60), ("descale", 90)])
+async def test_maintenance_entities(engine, task, interval):
     from datetime import date, timedelta
 
     from homeassistant.util import dt as dt_util
 
-    from custom_components.coffee_brew_detector.binary_sensor import FilterExpiredSensor
-    from custom_components.coffee_brew_detector.button import ResetFilterButton
-    from custom_components.coffee_brew_detector.number import FilterLifetimeNumber
-    from custom_components.coffee_brew_detector.sensor import FilterExpiresSensor, FilterReplacedSensor
+    from custom_components.coffee_brew_detector.binary_sensor import OverdueSensor
+    from custom_components.coffee_brew_detector.button import MarkDoneButton
+    from custom_components.coffee_brew_detector.number import IntervalNumber
+    from custom_components.coffee_brew_detector.sensor import TaskDateSensor
 
-    replaced, expires = FilterReplacedSensor(engine, "filter_replaced"), FilterExpiresSensor(engine, "filter_expires")
-    expired, lifetime = FilterExpiredSensor(engine, "filter_expired"), FilterLifetimeNumber(engine, "filter_lifetime")
-    assert replaced.native_value is None and expires.native_value is None and not expired.is_on
-    assert lifetime.native_value == 60
+    last, due = TaskDateSensor(engine, task, "last_done"), TaskDateSensor(engine, task, "due")
+    overdue, every = OverdueSensor(engine, task), IntervalNumber(engine, task)
+    assert last.unique_id.endswith(f"_{task}_last_done") and overdue.unique_id.endswith(f"_{task}_overdue")
+    assert last.native_value is None and due.native_value is None and not overdue.is_on
+    assert every.native_value == interval
 
-    assert engine.reset_filter(date(2020, 10, 2)) == {"replaced": "2020-10-02", "expires": "2020-12-01"}
-    assert expires.native_value == date(2020, 12, 1)
-    assert expired.is_on  # long past
-    await lifetime.async_set_native_value(10_000)
-    assert not expired.is_on
+    result = engine.mark_done(task, date(2020, 10, 2))
+    assert result == {
+        "task": task,
+        "last_done": "2020-10-02",
+        "due": (date(2020, 10, 2) + timedelta(days=interval)).isoformat(),
+    }
+    assert overdue.is_on  # long past
+    await every.async_set_native_value(10_000)
+    assert not overdue.is_on
 
-    await ResetFilterButton(engine, "reset_filter").async_press()
-    assert replaced.native_value == dt_util.now().date()
-    assert expires.native_value == dt_util.now().date() + timedelta(days=10_000)
+    await MarkDoneButton(engine, task).async_press()
+    assert last.native_value == dt_util.now().date()
+    assert due.native_value == dt_util.now().date() + timedelta(days=10_000)
 
 
-def test_drinks_do_not_change_the_filter(engine):
+def test_tasks_are_independent(engine):
+    from datetime import date
+
+    engine.mark_done("filter", date(2026, 10, 2))
+    assert engine.tasks["descale"].last_done is None
+
+
+def test_drinks_do_not_change_maintenance(engine):
     _with_cup(engine)
-    assert engine.water_filter.replaced is None
+    assert all(t.last_done is None for t in engine.tasks.values())

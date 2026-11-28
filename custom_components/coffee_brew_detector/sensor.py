@@ -13,6 +13,7 @@ from homeassistant.util import slugify
 from . import CoffeeConfigEntry
 from .engine import CoffeeEngine
 from .entity import CoffeeEntity
+from .maintenance import TASKS
 
 
 async def async_setup_entry(
@@ -23,8 +24,8 @@ async def async_setup_entry(
         [
             StatusSensor(engine, "status"),
             ProfileSensor(engine, "profile"),
-            FilterReplacedSensor(engine, "filter_replaced"),
-            FilterExpiresSensor(engine, "filter_expires"),
+            *(TaskDateSensor(engine, task, "last_done") for task in TASKS),
+            *(TaskDateSensor(engine, task, "due") for task in TASKS),
         ]
     )
     known: dict[str, ProfileCounter] = {}
@@ -148,21 +149,16 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
         }
 
 
-class FilterReplacedSensor(CoffeeEntity, SensorEntity):
-    """The day the water filter went in."""
+class TaskDateSensor(CoffeeEntity, SensorEntity):
+    """<Task> last done / <Task> due, for a maintenance task (filter, descaling)."""
 
     _attr_device_class = SensorDeviceClass.DATE
 
-    @property
-    def native_value(self) -> date | None:
-        return self.engine.water_filter.replaced
-
-
-class FilterExpiresSensor(CoffeeEntity, SensorEntity):
-    """The day the water filter expires: replaced date plus the filter lifetime."""
-
-    _attr_device_class = SensorDeviceClass.DATE
+    def __init__(self, engine: CoffeeEngine, task: str, which: str) -> None:
+        super().__init__(engine, f"{task}_{which}")
+        self.task, self.which = task, which
 
     @property
     def native_value(self) -> date | None:
-        return self.engine.water_filter.expires
+        task = self.engine.tasks[self.task]
+        return task.last_done if self.which == "last_done" else task.due

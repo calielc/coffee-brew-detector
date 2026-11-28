@@ -13,28 +13,46 @@
       "profile": {
         "default": "mdi:waveform"
       },
-      "filter_replaced": {
-        "default": "mdi:calendar-clock"
+      "filter_last_done": {
+        "default": "mdi:calendar-check"
       },
-      "filter_expires": {
+      "filter_due": {
+        "default": "mdi:calendar-alert"
+      },
+      "descale_last_done": {
+        "default": "mdi:calendar-check"
+      },
+      "descale_due": {
         "default": "mdi:calendar-alert"
       }
     },
     "binary_sensor": {
-      "filter_expired": {
-        "default": "mdi:filter-check-outline",
+      "filter_overdue": {
+        "default": "mdi:filter",
         "state": {
-          "on": "mdi:filter-remove-outline"
+          "on": "mdi:alert-circle-outline"
+        }
+      },
+      "descale_overdue": {
+        "default": "mdi:water-off",
+        "state": {
+          "on": "mdi:alert-circle-outline"
         }
       }
     },
     "button": {
-      "reset_filter": {
-        "default": "mdi:restore"
+      "filter_mark_done": {
+        "default": "mdi:check-circle-outline"
+      },
+      "descale_mark_done": {
+        "default": "mdi:check-circle-outline"
       }
     },
     "number": {
-      "filter_lifetime": {
+      "filter_interval": {
+        "default": "mdi:calendar-range"
+      },
+      "descale_interval": {
         "default": "mdi:calendar-range"
       }
     }
@@ -64,8 +82,8 @@
     "import_profile": {
       "service": "mdi:import"
     },
-    "reset_filter": {
-      "service": "mdi:restore"
+    "mark_done": {
+      "service": "mdi:check-circle-outline"
     }
   }
 }

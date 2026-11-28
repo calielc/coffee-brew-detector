@@ -43,7 +43,7 @@ from .detector import (
     start_threshold,
     sure_profile,
 )
-from .water_filter import WaterFilter
+from .maintenance import Task, load_tasks
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -117,8 +117,8 @@ class CoffeeEngine:
         self._poll_failures = 0
         self._busy = False
         self.detecting = True
-        self.water_filter = WaterFilter()
-        self._filter_due = False
+        self.tasks: dict[str, Task] = load_tasks(None)
+        self._overdue: dict[str, bool] = {}
 
     # ---- listeners -------------------------------------------------------
 
@@ -161,8 +161,8 @@ class CoffeeEngine:
         self.counts_total = stored.get("counts_total", {})
         self.idle_max_w = stored.get("idle_max_w")
         self.current_profile = stored.get("current_profile")
-        self.water_filter = WaterFilter.from_dict(stored.get("water_filter"))
-        self._filter_due = self.water_filter.expired(dt_util.now().date())
+        self.tasks = load_tasks(stored.get("maintenance"))
+        self._overdue = self._overdue_now()
         if self.waves:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
@@ -230,8 +230,8 @@ class CoffeeEngine:
             return
         now = time.time()
         self._check_timeout(now)
-        if self.water_filter.expired(dt_util.now().date()) != self._filter_due:  # the expiry day comes
-            self._filter_due = not self._filter_due
+        if self._overdue_now() != self._overdue:  # a due day came
+            self._overdue = self._overdue_now()
             self._notify()
         wave = self.detector.flush(now)
         if wave:
@@ -484,20 +484,25 @@ class CoffeeEngine:
         self._notify()
         return True
 
-    # ---- water filter --------------------------------------------------
+    # ---- maintenance (water filter, descaling) -----------------------------
 
-    def reset_filter(self, day: date | None = None) -> dict:
-        """A new filter went in (today, or on `day` to backdate it)."""
-        self.water_filter.replaced = dt_util.now().date() if day is None else day
-        self._filter_due = self.water_filter.expired(dt_util.now().date())
+    def _overdue_now(self) -> dict[str, bool]:
+        today = dt_util.now().date()
+        return {name: t.overdue(today) for name, t in self.tasks.items()}
+
+    def mark_done(self, task: str, day: date | None = None) -> dict:
+        """A maintenance task was done (today, or on `day`)."""
+        t = self.tasks[task]
+        t.last_done = dt_util.now().date() if day is None else day
+        self._overdue = self._overdue_now()
         self._save()
         self._notify()
-        return {"replaced": self.water_filter.replaced.isoformat(), "expires": self.water_filter.expires.isoformat()}
+        return {"task": task, "last_done": t.last_done.isoformat(), "due": t.due.isoformat()}
 
-    def set_filter_lifetime(self, days: int) -> None:
-        """How many days a filter lasts."""
-        self.water_filter.lifetime_days = days
-        self._filter_due = self.water_filter.expired(dt_util.now().date())
+    def set_interval(self, task: str, days: int) -> None:
+        """How many days until a maintenance task is due again."""
+        self.tasks[task].interval_days = days
+        self._overdue = self._overdue_now()
         self._save()
         self._notify()
 
@@ -519,7 +524,7 @@ class CoffeeEngine:
             "counts_total": self.counts_total,
             "idle_max_w": self.idle_max_w,
             "current_profile": self.current_profile,
-            "water_filter": self.water_filter.as_dict(),
+            "maintenance": {name: t.as_dict() for name, t in self.tasks.items()},
         }
 
     def _save(self) -> None:

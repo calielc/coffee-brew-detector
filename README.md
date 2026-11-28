@@ -25,7 +25,7 @@
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Learning profiles](#learning-profiles)
-- [Water filter](#water-filter)
+- [Maintenance](#maintenance)
 - [Sharing profiles](#sharing-profiles)
 - [Entities](#entities)
 - [Actions](#actions)
@@ -36,7 +36,7 @@
 
 ## Features
 
-- **Water filter.** When it was replaced, when it expires, and a reminder when it has.
+- **Maintenance.** When the water filter was replaced and the machine descaled, when each is due, and a reminder when it is.
 - **Doubles count double.** A double cup can add 2 to the Cup counter.
 - **Learns by example.** Call one action with a name, do the thing on the machine, and the
   profile is learned. No thresholds to tune: the idle level, the minimum power and the
@@ -183,22 +183,31 @@ data:
   count: 1
 ```
 
-## Water filter
+## Maintenance
 
-Water filters are replaced by date (for example "every 2 months"), so the integration
-tracks the filter by date:
+The integration tracks two maintenance tasks by date: replacing the **water filter** and
+**descaling** the machine. Both have the same five entities:
 
-1. When a new filter goes in, press **Reset filter**. **Filter replaced** becomes today
-   and **Filter expires** follows from the filter lifetime.
-2. Set **Filter lifetime** on the device page (default 60 days).
-3. **Filter expired** turns on from the expiry day. Use it for a notification or a red
+| Entity | Water filter | Descaling |
+| --- | --- | --- |
+| Last done (date) | Filter last done | Descale last done |
+| Next due (date) | Filter due | Descale due |
+| Due now (problem) | Filter overdue | Descale overdue |
+| How often (days) | Filter interval (default 60) | Descale interval (default 90) |
+| Mark as done (button) | Filter mark done | Descale mark done |
+
+1. After replacing the filter or descaling, press its **mark done** button.
+2. Set the intervals on the device page. The defaults follow Philips: a filter every 2
+   months, descaling about every 3 months.
+3. The **overdue** sensor turns on from the due day. Use it for a notification or a red
    tile.
 
-To start with the filter that is in now, give its date with the action:
+To enter a date from before the integration, use the action:
 
 ```yaml
-action: coffee_brew_detector.reset_filter
+action: coffee_brew_detector.mark_done
 data:
+  task: filter
   date: "2026-10-02"
 ```
 
@@ -261,11 +270,11 @@ Each coffee maker is one device with these entities:
 | --- | --- | --- |
 | **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes show the recording step, the learned idle level, the start threshold (`start_threshold_w`), the wait time and the reading source. |
 | **Profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes list the profiles (drinkable, counter, count, examples) and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
-| **Filter replaced** | Sensor (date) | The day the water filter went in. |
-| **Filter expires** | Sensor (date) | Filter replaced plus the filter lifetime. |
-| **Filter expired** | Binary sensor | On from the expiry day. |
-| **Filter lifetime** | Number | Days a filter lasts, default 60. |
-| **Reset filter** | Button | A new filter went in today. |
+| **Filter / Descale last done** | Sensor (date) | When the filter was last replaced, or the machine last descaled. |
+| **Filter / Descale due** | Sensor (date) | Last done plus the interval. |
+| **Filter / Descale overdue** | Binary sensor | On from the due day. |
+| **Filter / Descale interval** | Number | Days between, defaults 60 and 90. |
+| **Filter / Descale mark done** | Button | Done today. |
 | **&lt;Counter name&gt;** | Sensor | One per counter: a profile's own, or the one several profiles add to (Cup for Cup and Double cup). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
 
 ## Actions
@@ -281,7 +290,7 @@ one coffee maker.
 | `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
 | `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counter. With `keep_counter: true` the counter and its count stay. |
-| `reset_filter` | `date` (optional) | A new water filter went in, today or on `date`. Returns the replaced and expiry dates. |
+| `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
 | `start_detection` | | Resume detection. |
 | `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. |
 
@@ -339,7 +348,7 @@ input sensor and set the meter cycle to **Daily**.
   times in a row, so the integration fell back to the power sensor. It switches back
   by itself when the plug answers again.
 - **Descaling or cleaning.** Use `stop_detection` before and `start_detection` after, so
-  those waves are not counted.
+  those waves are not counted, then press **Descale mark done**.
 
 ## Development
 

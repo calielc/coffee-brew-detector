@@ -131,8 +131,17 @@ import_profile:
       selector:
         config_entry:
           integration: coffee_brew_detector
-reset_filter:
+mark_done:
   fields:
+    task:
+      required: true
+      example: filter
+      selector:
+        select:
+          options:
+            - filter
+            - descale
+          translation_key: task
     date:
       example: "2026-10-02"
       selector:
