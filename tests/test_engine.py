@@ -12,11 +12,11 @@ pytest.importorskip("homeassistant")
 
 from custom_components.coffee_brew_detector.engine import (
     DEFAULT_TIMEOUT_S,
-    DETECT_PROFILE_EVENT,
     DRINK_EVENT,
     PHASE_RECORDING,
     PHASE_WAITING_FOR_IDLE,
     PHASE_WAITING_FOR_WAVE,
+    RECORD_PROFILE_EVENT,
     CoffeeEngine,
 )
 
@@ -45,8 +45,8 @@ def events(engine: CoffeeEngine, event_type: str) -> list[dict]:
     return [c.args[1] for c in engine.hass.bus.async_fire.call_args_list if c.args[0] == event_type]
 
 
-def test_detect_profile_learns_the_next_wave_and_stops(engine):
-    engine.detect_profile("Cup", drink=True)
+def test_record_profile_learns_the_next_wave_and_stops(engine):
+    engine.record_profile("Cup", drink=True)
     assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
 
     t = feed(engine, curve((6, IDLE)))
@@ -61,16 +61,16 @@ def test_detect_profile_learns_the_next_wave_and_stops(engine):
     assert engine.profiles["Cup"].drink is True
     assert len(engine.profiles["Cup"].examples) == 1
     assert engine.counts_total == {"Cup": 1}
-    (saved,) = events(engine, DETECT_PROFILE_EVENT)
+    (saved,) = events(engine, RECORD_PROFILE_EVENT)
     assert saved["result"] == "saved"
     assert saved["features"]["peaks"] == 2
     assert engine.profiles["Cup"].examples[0]["curve"][0] == [0.0, 1300.0]
     assert len(events(engine, DRINK_EVENT)) == 1
 
 
-def test_detect_profile_waits_for_a_running_wave_to_end(engine):
+def test_record_profile_waits_for_a_running_wave_to_end(engine):
     t = feed(engine, curve((10, 1300)))
-    engine.detect_profile("Cup", drink=True)
+    engine.record_profile("Cup", drink=True)
     t = feed(engine, curve((10, IDLE), start=t))
     assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
     feed(engine, curve((30, IDLE), start=t))
@@ -78,21 +78,21 @@ def test_detect_profile_waits_for_a_running_wave_to_end(engine):
     assert "Cup" not in engine.profiles
 
 
-def test_detect_profile_times_out_without_a_wave(engine):
-    engine.detect_profile("Espresso", drink=True)
+def test_record_profile_times_out_without_a_wave(engine):
+    engine.record_profile("Espresso", drink=True)
     t = feed(engine, curve((6, IDLE)))
     engine._check_timeout(t + DEFAULT_TIMEOUT_S - 5)
     assert engine.learning is not None
     engine._check_timeout(t + DEFAULT_TIMEOUT_S)
     assert engine.learning is None
-    (ev,) = events(engine, DETECT_PROFILE_EVENT)
+    (ev,) = events(engine, RECORD_PROFILE_EVENT)
     assert ev["result"] == "timeout"
     assert "Espresso" not in engine.profiles
 
 
 def test_existing_profile_gets_another_example(engine):
     for _ in range(2):
-        engine.detect_profile("Cup", drink=True)
+        engine.record_profile("Cup", drink=True)
         t = feed(engine, curve((6, IDLE), start=engine.waves[-1]["ended"] + 60 if engine.waves else 1e6))
         t = feed(engine, curve(*CUP, start=t))
         feed(engine, curve((35, IDLE), start=t))
@@ -100,16 +100,16 @@ def test_existing_profile_gets_another_example(engine):
     assert engine.counts_total["Cup"] == 2
 
 
-def test_cancel_detect_profile(engine):
-    assert engine.cancel_detect_profile() is False
-    engine.detect_profile("Cup", drink=True)
-    assert engine.cancel_detect_profile() is True
+def test_cancel_record_profile(engine):
+    assert engine.cancel_record_profile() is False
+    engine.record_profile("Cup", drink=True)
+    assert engine.cancel_record_profile() is True
     assert engine.learning is None
-    assert events(engine, DETECT_PROFILE_EVENT)[0]["result"] == "cancelled"
+    assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "cancelled"
 
 
 def test_learned_profile_is_counted_later(engine):
-    engine.detect_profile("Cup", drink=True)
+    engine.record_profile("Cup", drink=True)
     t = feed(engine, curve((6, IDLE)))
     t = feed(engine, curve(*CUP, start=t))
     t = feed(engine, curve((200, IDLE), start=t))
@@ -128,7 +128,7 @@ def test_set_count(engine):
 def test_delete_profile_removes_the_counter(engine):
     removed = []
     engine.add_profile_removed_listener(removed.append)
-    engine.detect_profile("Cup", drink=True)
+    engine.record_profile("Cup", drink=True)
     t = feed(engine, curve((6, IDLE)))
     t = feed(engine, curve(*CUP, start=t))
     feed(engine, curve((35, IDLE), start=t))
@@ -149,11 +149,11 @@ def test_delete_profile_can_keep_the_counter(engine):
     assert removed == []
 
 
-def test_pausing_detection_cancels_detect_profile(engine):
-    engine.detect_profile("Cup", drink=True)
+def test_pausing_detection_cancels_record_profile(engine):
+    engine.record_profile("Cup", drink=True)
     engine.set_detecting(False)
     assert engine.learning is None
-    assert events(engine, DETECT_PROFILE_EVENT)[0]["result"] == "cancelled"
+    assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "cancelled"
 
 
 async def test_old_examples_are_capped_on_load(engine):
@@ -171,21 +171,21 @@ async def test_old_examples_are_capped_on_load(engine):
 
 
 def learn_cup(engine, start=1_000_000.0, **options):
-    engine.detect_profile("Cup", drink=True, **options)
+    engine.record_profile("Cup", drink=True, **options)
     t = feed(engine, curve((6, IDLE), start=start))
     t = feed(engine, curve(*CUP, start=t))
     return feed(engine, curve((70, IDLE), start=t))
 
 
 def test_custom_timeout(engine):
-    engine.detect_profile("Cup", drink=True, timeout_s=10)
+    engine.record_profile("Cup", drink=True, timeout_s=10)
     t = feed(engine, curve((6, IDLE)))
     engine._check_timeout(t + 10)
-    assert events(engine, DETECT_PROFILE_EVENT)[0]["result"] == "timeout"
+    assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "timeout"
 
 
 def test_settle_time_keeps_a_long_pause_in_one_wave(engine):
-    engine.detect_profile("Long", drink=False, settle_s=60)
+    engine.record_profile("Long", drink=False, settle_s=60)
     t = feed(engine, curve((6, IDLE)))
     t = feed(engine, curve((10, 1200), (45, IDLE), (10, 1200), start=t))
     assert engine.learning.phase == PHASE_RECORDING  # 45 s pause did not end the wave
@@ -197,7 +197,7 @@ def test_settle_time_keeps_a_long_pause_in_one_wave(engine):
 
 
 def test_min_power_skips_small_waves_while_learning(engine):
-    engine.detect_profile("Cup", drink=True, min_power_w=100)
+    engine.record_profile("Cup", drink=True, min_power_w=100)
     t = feed(engine, curve((6, IDLE)))
     t = feed(engine, curve((2, 8), (35, IDLE), start=t))  # blip: ignored
     assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
@@ -237,23 +237,79 @@ def test_import_rejects_bad_data(engine):
         engine.import_profile({"name": "x"})
 
 
-def test_profile_sensor_says_idle_between_waves(engine):
+def test_status_sensor(engine):
+    from custom_components.coffee_brew_detector.sensor import StatusSensor
+
+    status = StatusSensor(engine, "status")
+    assert status.native_value == "idle"
+    t = feed(engine, curve(*CUP))
+    assert status.native_value == "detecting"
+    feed(engine, curve((35, IDLE), start=t))
+    assert status.native_value == "idle"
+    engine.record_profile("Cup", drink=True)
+    assert status.native_value == "recording"
+    assert status.extra_state_attributes["recording_step"] == "waiting_for_idle"
+    engine.set_detecting(False)
+    assert status.native_value == "paused"
+
+
+def _with_cup(engine) -> float:
+    """Record a Cup profile and return the time after it."""
+    engine.record_profile("Cup", drink=True)
+    t = feed(engine, curve((6, IDLE)))
+    t = feed(engine, curve(*CUP, start=t))
+    return feed(engine, curve((35, IDLE), start=t))
+
+
+def tick(engine, t):
+    """Run the 1 s timer at time t (it checks the wave in progress)."""
+    with patch("custom_components.coffee_brew_detector.engine.time.time", return_value=t):
+        engine._async_tick(None)
+
+
+def test_profile_sensor_keeps_the_last_profile_and_names_it_early(engine):
     from custom_components.coffee_brew_detector.sensor import ProfileSensor
 
     sensor = ProfileSensor(engine, "profile")
-    assert sensor.native_value == "idle"
-    t = feed(engine, curve(*CUP))
-    assert sensor.native_value == "detecting"
+    assert sensor.native_value is None
+    t = _with_cup(engine)
+    assert sensor.native_value == "Cup"
+    engine.current_profile = "Power up"  # pretend something else came last
+    t = feed(engine, curve((300, IDLE), start=t))
+    named_at = None
+    for ts, watts in curve(*CUP, start=t):
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        if named_at is None and engine.current_profile == "Cup":
+            named_at = ts - t
+    assert named_at is not None and named_at < 49  # named while the wave was still running
+    feed(engine, curve((35, IDLE), start=t + 49))
+    assert sensor.native_value == "Cup"
+    t = feed(engine, curve((300, IDLE), start=t + 90))
+    feed(engine, curve((20, 300), (35, IDLE), start=t))  # an unknown wave
+    assert sensor.native_value == "Cup"  # keeps showing the last recognised profile
+
+
+def test_double_counts_into_cup(engine):
+    _with_cup(engine)
+    engine.record_profile("Double cup", drink=True, counter="Cup", count=2)
+    t = feed(engine, curve((6, IDLE), start=2e6))
+    t = feed(engine, curve((20, 1300), (4, 2), (50, 1250), start=t))
     feed(engine, curve((35, IDLE), start=t))
-    assert sensor.native_value == "idle"
-    assert sensor.extra_state_attributes["last_profile"] is None  # nothing learned yet: unknown
-    engine.detect_profile("Cup", drink=True)
-    assert sensor.native_value == "waiting_for_idle"
+    assert engine.counts_total == {"Cup": 3}  # 1 cup + 1 double cup counted as 2
+    assert engine.counter_names() == {"Cup"}
+    drink = events(engine, DRINK_EVENT)[-1]
+    assert (drink["profile"], drink["counter"], drink["added"], drink["count"]) == ("Double cup", "Cup", 2, 3)
 
 
-def test_recent_profiles_newest_first(engine):
-    names = ["Power up", "Cup", "Power up", None, "Cup", "Cup", "Rinsing off"]
-    for i, name in enumerate(names):
-        engine.waves.append({"id": str(i), "counted": name})
-    assert engine.recent_profiles() == ["Rinsing off", "Cup", "Cup", "Power up", "Cup"]
-    assert engine.recent_profiles(2) == ["Rinsing off", "Cup"]
+def test_deleting_a_profile_keeps_a_counter_another_profile_uses(engine):
+    removed = []
+    engine.add_profile_removed_listener(removed.append)
+    _with_cup(engine)
+    engine.record_profile("Double cup", drink=True, counter="Cup", count=2)
+    t = feed(engine, curve((6, IDLE), start=2e6))
+    t = feed(engine, curve((20, 1300), (4, 2), (50, 1250), start=t))
+    feed(engine, curve((35, IDLE), start=t))
+    assert engine.delete_profile("Double cup") is True
+    assert removed == []
+    assert engine.counts_total["Cup"] == 3

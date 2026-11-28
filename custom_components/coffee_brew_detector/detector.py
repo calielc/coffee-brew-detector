@@ -20,6 +20,10 @@ MAX_DISTANCE = 2.5  # feature distance limit, for examples saved without a curve
 MAX_CURVE_DISTANCE = 0.08  # curve distance limit: average gap after alignment, as a share of the peak
 CURVE_STEP_S = 1.0  # curves are compared at one point per second
 MAX_LENGTH_RATIO = 2.5  # curves whose lengths differ more than this never match
+ACTIVE_FRACTION = 0.25  # "active" = at or above this share of the wave's peak
+MAX_ACTIVE_RATIO = 1.4  # active time may differ this much (same action: up to ~1.1; a double: ~1.8)
+SURE_MIN_FRACTION = 0.5  # a wave in progress is named only after half the example's active time
+SURE_STREAK = 3  # ...and only after it was the single candidate this many checks in a row
 
 # Feature scales for the distance: one "unit" of difference per feature.
 SCALES = {
@@ -62,9 +66,16 @@ class Profile:
     examples: list[dict[str, float]] = field(default_factory=list)
     min_power_w: float | None = None  # set by the user; None = learned from the examples
     settle_s: float | None = None  # idle time that ends this profile's wave; None = default
+    counter: str | None = None  # counter this profile adds to; None = its own counter
+    count: int = 1  # how much one wave adds, e.g. 2 for a double cup counted as cups
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    @property
+    def counter_name(self) -> str:
+        """The counter a wave of this profile adds to."""
+        return self.counter or self.name
 
     @property
     def floor_w(self) -> float:
@@ -183,6 +194,14 @@ class WaveDetector:
             self._samples.append((ts, watts))
         return finished
 
+    def curve_so_far(self) -> list[list[float]]:
+        """The wave in progress as [[seconds since start, watts], ...], trailing idle left out."""
+        active = [i for i, (_, w) in enumerate(self._samples) if w >= self.start_w]
+        if not active:
+            return []
+        start = self._samples[0][0]
+        return [[round(t - start, 1), round(w, 1)] for t, w in self._samples[: active[-1] + 1]]
+
     def flush(self, now: float) -> Wave | None:
         """Close the wave if it has been quiet long enough (call on a timer)."""
         if self._samples and self._last_active is not None and now - self._last_active >= self.quiet_s:
@@ -221,15 +240,22 @@ def resample(curve: list[list[float]], step: float = CURVE_STEP_S) -> list[float
     return out
 
 
-def dtw_gap(a: list[float], b: list[float]) -> float:
+def dtw_gap(a: list[float], b: list[float], open_end: bool = False) -> float:
     """Average watts apart after aligning two curves with dynamic time warping.
 
     The alignment may stretch and shift either curve in time (within a band), so
     the same action with a burst a few seconds earlier or a longer brew still
     lines up. Returns inf when the lengths are too different to be the same action.
+
+    open_end: `a` is a wave still in progress, compared with the best-fitting
+    beginning of `b`.
     """
     n, m = len(a), len(b)
-    if not n or not m or max(n, m) / min(n, m) > MAX_LENGTH_RATIO:
+    if not n or not m:
+        return math.inf
+    if not open_end and max(n, m) / min(n, m) > MAX_LENGTH_RATIO:
+        return math.inf
+    if open_end and n > MAX_LENGTH_RATIO * m:
         return math.inf
     band = max(10, int(0.3 * max(n, m))) + abs(n - m)
     prev = [0.0] + [math.inf] * m
@@ -238,16 +264,37 @@ def dtw_gap(a: list[float], b: list[float]) -> float:
         for j in range(max(1, i - band), min(m, i + band) + 1):
             row[j] = abs(a[i - 1] - b[j - 1]) + min(prev[j], row[j - 1], prev[j - 1])
         prev = row
+    if open_end:
+        return min(prev[j] / (n + j) for j in range(1, m + 1))
     return prev[m] / (n + m)
 
 
-def curve_distance(a: list[list[float]], b: list[list[float]]) -> float:
+def curve_distance(a: list[list[float]], b: list[list[float]], open_end: bool = False) -> float:
     """dtw_gap as a share of the larger peak, so small and large waves compare alike."""
     ra, rb = resample(a), resample(b)
     peak = max(max(ra, default=0.0), max(rb, default=0.0))
     if peak <= 0:
         return math.inf
-    return dtw_gap(ra, rb) / peak
+    return dtw_gap(ra, rb, open_end) / peak
+
+
+def active_seconds(curve: list[list[float]]) -> float:
+    """Seconds at or above ACTIVE_FRACTION of the curve's own peak."""
+    peak = max((w for _, w in curve), default=0.0)
+    return sum(t1 - t0 for (t0, w0), (t1, _) in pairwise(curve) if peak > 0 and w0 >= ACTIVE_FRACTION * peak)
+
+
+def _too_long_or_short(wave_active: float, example_active: float, partial: bool) -> bool:
+    """True when the active times are too different to be the same action.
+
+    This keeps a double cup (about twice the brewing) from being stretched to
+    look like a single cup. A wave in progress is only checked for being too long.
+    """
+    if example_active <= 0 or wave_active <= 0:
+        return False
+    if wave_active > MAX_ACTIVE_RATIO * example_active:
+        return True
+    return not partial and example_active > MAX_ACTIVE_RATIO * wave_active
 
 
 def example_score(wave: Wave, example: dict) -> float:
@@ -256,8 +303,44 @@ def example_score(wave: Wave, example: dict) -> float:
     Uses the curves when both have one, else the summary features.
     """
     if wave.curve and example.get("curve"):
+        if _too_long_or_short(active_seconds(wave.curve), active_seconds(example["curve"]), partial=False):
+            return math.inf
         return curve_distance(wave.curve, example["curve"]) / MAX_CURVE_DISTANCE
     return distance(wave.features, example) / MAX_DISTANCE
+
+
+def partial_candidates(curve: list[list[float]], profiles: dict[str, Profile]) -> dict[str, float]:
+    """Profiles a wave still in progress can be so far, with their best score (<= 1).
+
+    Only examples with a curve take part; the wave is compared with the
+    best-fitting beginning of each example.
+    """
+    found: dict[str, float] = {}
+    active = active_seconds(curve)
+    for p in profiles.values():
+        for ex in p.examples:
+            if not ex.get("curve"):
+                continue
+            if _too_long_or_short(active, active_seconds(ex["curve"]), partial=True):
+                continue
+            score = curve_distance(curve, ex["curve"], open_end=True) / MAX_CURVE_DISTANCE
+            if score <= 1.0 and score < found.get(p.name, math.inf):
+                found[p.name] = score
+    return found
+
+
+def sure_profile(curve: list[list[float]], profiles: dict[str, Profile]) -> str | None:
+    """The one profile a wave in progress can still be, once enough of it is seen.
+
+    None while several profiles fit (a double cup starts like a single cup) or
+    while too little of the wave has run.
+    """
+    found = partial_candidates(curve, profiles)
+    if len(found) != 1:
+        return None
+    (name,) = found
+    shortest = min((active_seconds(ex["curve"]) for ex in profiles[name].examples if ex.get("curve")), default=0.0)
+    return name if active_seconds(curve) >= SURE_MIN_FRACTION * shortest else None
 
 
 def match(wave: Wave, profiles: dict[str, Profile]) -> None:
@@ -297,6 +380,8 @@ def export_profile(p: Profile) -> dict:
         "drink": p.drink,
         "min_power_w": p.min_power_w,
         "settle_s": p.settle_s,
+        "counter": p.counter,
+        "count": p.count,
         "examples": [dict(ex) for ex in p.examples],
     }
 
@@ -354,7 +439,25 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
         examples=clean,
         min_power_w=_optional_number(data, "min_power_w"),
         settle_s=_optional_number(data, "settle_s"),
+        counter=_optional_name(data, "counter"),
+        count=_count(data),
     )
+
+
+def _optional_name(data: dict, key: str) -> str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key} must be a name")
+    return value.strip()
+
+
+def _count(data: dict) -> int:
+    value = data.get("count", 1)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("count must be a whole number of 1 or more")
+    return value
 
 
 def is_drink(wave: Wave, profiles: dict[str, Profile]) -> bool:
