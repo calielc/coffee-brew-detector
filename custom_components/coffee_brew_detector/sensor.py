@@ -61,10 +61,15 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
             "detecting_profile": e.learning.profile if e.learning else None,
             "reading_source": e.source,
             "idle_max_w": e.idle_max_w,
-            "start_w": e.detector.start_w,
+            "start_threshold_w": e.detector.start_w,
             "quiet_s": e.detector.quiet_s,
             "profiles": {
-                n: {"drinkable": p.drink, "examples": len(p.examples), "min_peak_w": p.min_peak_w}
+                n: {
+                    "drinkable": p.drink,
+                    "examples": len(p.examples),
+                    "examples_with_curve": sum(1 for ex in p.examples if ex.get("curve")),
+                    "min_peak_w": p.min_peak_w,
+                }
                 for n, p in e.profiles.items()
             },
         }

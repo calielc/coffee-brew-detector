@@ -64,6 +64,7 @@ def test_detect_profile_learns_the_next_wave_and_stops(engine):
     (saved,) = events(engine, DETECT_PROFILE_EVENT)
     assert saved["result"] == "saved"
     assert saved["features"]["peaks"] == 2
+    assert engine.profiles["Cup"].examples[0]["curve"][0] == [0.0, 1300.0]
     assert len(events(engine, DRINK_EVENT)) == 1
 
 

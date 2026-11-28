@@ -7,7 +7,7 @@ from itertools import pairwise
 import math
 import uuid
 
-START_W = 5.0  # lowest start threshold; the learned idle level can raise it
+START_W = 10.0  # lowest start threshold, above idle twitches (up to ~8 W); the learned idle level can raise it
 IDLE_MARGIN_W = 3.0  # a wave starts this far above the highest idle reading
 QUIET_S = 30.0  # a wave ends after at least this long below the start threshold
 VALLEY_MARGIN_S = 10.0  # extra wait beyond the longest valley seen in a profile
@@ -16,7 +16,10 @@ PEAK_HIGH = 0.5  # a peak starts above this share of the wave's highest power...
 PEAK_LOW = 0.3  # ...and ends below this share (hysteresis)
 HEATER_W = 1000.0  # brew heater plateau is about 1100-1300 W
 POWERUP_W = 1600.0  # power-up burst peaks at about 1750-1900 W
-MAX_DISTANCE = 2.5  # farther than this from every example = "unknown"
+MAX_DISTANCE = 2.5  # feature distance limit, for examples saved without a curve
+MAX_CURVE_DISTANCE = 0.08  # curve distance limit: average gap after alignment, as a share of the peak
+CURVE_STEP_S = 1.0  # curves are compared at one point per second
+MAX_LENGTH_RATIO = 2.5  # curves whose lengths differ more than this never match
 
 # Feature scales for the distance: one "unit" of difference per feature.
 SCALES = {
@@ -205,27 +208,80 @@ class WaveDetector:
         )
 
 
+def resample(curve: list[list[float]], step: float = CURVE_STEP_S) -> list[float]:
+    """Watts at every `step` seconds of a [[seconds, watts], ...] curve (last value holds)."""
+    if not curve:
+        return []
+    out, i, t = [], 0, 0.0
+    while t <= curve[-1][0] + 1e-9:
+        while i + 1 < len(curve) and curve[i + 1][0] <= t + 1e-9:
+            i += 1
+        out.append(curve[i][1])
+        t += step
+    return out
+
+
+def dtw_gap(a: list[float], b: list[float]) -> float:
+    """Average watts apart after aligning two curves with dynamic time warping.
+
+    The alignment may stretch and shift either curve in time (within a band), so
+    the same action with a burst a few seconds earlier or a longer brew still
+    lines up. Returns inf when the lengths are too different to be the same action.
+    """
+    n, m = len(a), len(b)
+    if not n or not m or max(n, m) / min(n, m) > MAX_LENGTH_RATIO:
+        return math.inf
+    band = max(10, int(0.3 * max(n, m))) + abs(n - m)
+    prev = [0.0] + [math.inf] * m
+    for i in range(1, n + 1):
+        row = [math.inf] * (m + 1)
+        for j in range(max(1, i - band), min(m, i + band) + 1):
+            row[j] = abs(a[i - 1] - b[j - 1]) + min(prev[j], row[j - 1], prev[j - 1])
+        prev = row
+    return prev[m] / (n + m)
+
+
+def curve_distance(a: list[list[float]], b: list[list[float]]) -> float:
+    """dtw_gap as a share of the larger peak, so small and large waves compare alike."""
+    ra, rb = resample(a), resample(b)
+    peak = max(max(ra, default=0.0), max(rb, default=0.0))
+    if peak <= 0:
+        return math.inf
+    return dtw_gap(ra, rb) / peak
+
+
+def example_score(wave: Wave, example: dict) -> float:
+    """How far a wave is from an example, as a share of the limit (1.0 = just matches).
+
+    Uses the curves when both have one, else the summary features.
+    """
+    if wave.curve and example.get("curve"):
+        return curve_distance(wave.curve, example["curve"]) / MAX_CURVE_DISTANCE
+    return distance(wave.features, example) / MAX_DISTANCE
+
+
 def match(wave: Wave, profiles: dict[str, Profile]) -> None:
     """Set wave.profile/distance from the nearest example (None if none is close).
 
     A profile is only a candidate when the wave reaches the profile's floor (its
     minimum power, or half its smallest example peak), so idle blips never match.
+    wave.distance is the nearest score: 0 is identical, up to 1 matches.
     """
-    best_name, best_d = None, math.inf
+    best_name, best = None, math.inf
     peak = wave.features["peak_w"]
     for p in profiles.values():
         if peak < p.floor_w:
             continue
         for ex in p.examples:
-            d = distance(wave.features, ex)
-            if d < best_d:
-                best_name, best_d = p.name, d
+            score = example_score(wave, ex)
+            if score < best:
+                best_name, best = p.name, score
     wave.source = "auto"
-    if best_name is None:
+    if best_name is None or math.isinf(best):
         wave.profile, wave.distance = None, None
         return
-    wave.distance = round(best_d, 2)
-    wave.profile = best_name if best_d <= MAX_DISTANCE else None
+    wave.distance = round(best, 3)
+    wave.profile = best_name if best <= 1.0 else None
 
 
 EXPORT_FORMAT = "coffee_brew_detector.profile"
@@ -254,6 +310,24 @@ def _optional_number(data: dict, key: str) -> float | None:
     return float(value)
 
 
+def _curve(value: object) -> list[list[float]]:
+    """A valid [[seconds, watts], ...] curve, or ValueError."""
+    ok = isinstance(value, list) and len(value) >= 2
+    points = []
+    for point in value if ok else []:
+        if (
+            not isinstance(point, list | tuple)
+            or len(point) != 2
+            or not all(isinstance(x, int | float) and not isinstance(x, bool) for x in point)
+        ):
+            ok = False
+            break
+        points.append([float(point[0]), float(point[1])])
+    if not ok or any(b[0] < a[0] for a, b in pairwise(points)):
+        raise ValueError("A curve must be a list of at least 2 [seconds, watts] pairs in time order")
+    return points
+
+
 def import_profile_data(data: object, name: str | None = None) -> Profile:
     """Read exported profile data. Raises ValueError when it is not valid."""
     if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
@@ -270,7 +344,10 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
     for ex in examples:
         if not isinstance(ex, dict) or not isinstance(ex.get("peak_w"), int | float):
             raise ValueError("Each example needs at least peak_w")
-        clean.append({k: float(v) for k, v in ex.items() if isinstance(v, int | float) and not isinstance(v, bool)})
+        item: dict = {k: float(v) for k, v in ex.items() if isinstance(v, int | float) and not isinstance(v, bool)}
+        if "curve" in ex:
+            item["curve"] = _curve(ex["curve"])
+        clean.append(item)
     return Profile(
         name=name,
         drink=bool(data.get("drink", False)),

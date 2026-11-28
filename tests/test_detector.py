@@ -2,22 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import math
+from pathlib import Path
+
 import pytest
 
 from conftest import curve
 from detector import (
     EXPORT_FORMAT,
+    MAX_CURVE_DISTANCE,
     QUIET_S,
     START_W,
     Profile,
     Wave,
     WaveDetector,
     count_peaks,
+    curve_distance,
     distance,
+    dtw_gap,
     export_profile,
     import_profile_data,
     match,
     quiet_seconds,
+    resample,
     start_threshold,
     wave_features,
 )
@@ -88,7 +96,7 @@ def test_count_peaks(watts, peaks):
     assert count_peaks(watts) == peaks
 
 
-@pytest.mark.parametrize(("idle", "threshold"), [(None, START_W), (1.0, START_W), (2.4, 5.4), (9.0, 12.0)])
+@pytest.mark.parametrize(("idle", "threshold"), [(None, START_W), (2.4, START_W), (5.3, START_W), (9.0, 12.0)])
 def test_start_threshold(idle, threshold):
     assert start_threshold(idle) == threshold
 
@@ -119,7 +127,7 @@ def test_match_finds_the_recorded_profile():
 
 def test_small_blip_never_matches_a_bigger_profile():
     rinse = _profile("Rinsing off", curve((10, IDLE), *RINSE))
-    (blip,) = run(curve((10, IDLE), (2, 5.7), (40, IDLE)))
+    (blip,) = run(curve((10, IDLE), (2, 15), (40, IDLE)))  # above the start threshold, below half the rinse
     match(blip, {"Rinsing off": rinse})
     assert blip.profile is None
     assert blip.distance is None
@@ -130,7 +138,7 @@ def test_far_wave_is_unknown():
     (cup,) = run(curve((10, IDLE), (40, 1300), (40, IDLE)))
     match(cup, {"Rinsing off": rinse})
     assert cup.profile is None
-    assert cup.distance > 2.5
+    assert cup.distance is None or cup.distance > 1
 
 
 def test_no_profiles_means_unknown():
@@ -178,3 +186,81 @@ def test_export_import_round_trip():
     data = export_profile(p)
     assert import_profile_data(data) == p
     assert import_profile_data(data, name="Cup 2").name == "Cup 2"
+
+
+def test_idle_twitches_below_ten_watts_do_not_start_a_wave():
+    assert run(curve((10, IDLE), (1, 5.3), (5, IDLE), (1, 8.0), (40, IDLE))) == []
+
+
+# ---- curve matching -------------------------------------------------------
+
+
+def test_resample_holds_the_last_value():
+    assert resample([[0, 1], [0.5, 2], [2.2, 5]]) == [1, 2, 2]
+
+
+def _shape(*segments):
+    """A relative curve [[seconds, watts], ...] from (seconds, watts) segments."""
+    return [[round(t - 1_000_000.0, 1), w] for t, w in curve(*segments)]
+
+
+def test_shifted_and_stretched_cups_match():
+    cup = _shape((3, 600), (25, 1220), (3, 40))
+    later_longer = _shape((6, 50), (3, 650), (31, 1200), (2, 30))
+    assert curve_distance(cup, later_longer) < MAX_CURVE_DISTANCE
+
+
+def test_cup_and_power_up_curves_differ():
+    cup = _shape((3, 600), (25, 1220), (3, 40))
+    power_up = _shape((14, 1810), (2, 280), (3, 2), (16, 620))
+    assert curve_distance(cup, power_up) > MAX_CURVE_DISTANCE
+
+
+def test_curves_of_very_different_length_never_match():
+    assert math.isinf(dtw_gap([100.0] * 10, [100.0] * 30))
+
+
+def test_match_prefers_curves_and_falls_back_to_features():
+    (wave,) = run(curve((10, IDLE), (3, 600), (25, 1220), (40, IDLE)))
+    with_curve = Profile("Cup", True, [{**wave.features, "curve": wave.curve}])
+    features_only = Profile("Cup", True, [dict(wave.features)])
+    for profile in (with_curve, features_only):
+        match(wave, {"Cup": profile})
+        assert wave.profile == "Cup"
+        assert wave.distance == 0
+
+
+REAL = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text())["waves"]
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [("power_up_warm", "power_up_cold"), ("cup_morning", "cup_today"), ("rinse_morning", "rinse_today")],
+)
+def test_real_waves_of_one_kind_match(a, b):
+    assert curve_distance(REAL[a], REAL[b]) < MAX_CURVE_DISTANCE
+
+
+@pytest.mark.parametrize("a", ["power_up_warm", "power_up_cold"])
+@pytest.mark.parametrize("b", ["cup_morning", "cup_today", "rinse_morning", "rinse_today"])
+def test_real_waves_of_different_kinds_do_not_match(a, b):
+    assert curve_distance(REAL[a], REAL[b]) > MAX_CURVE_DISTANCE
+    assert curve_distance(REAL[b], REAL[a]) > MAX_CURVE_DISTANCE
+
+
+@pytest.mark.parametrize("a", ["cup_morning", "cup_today"])
+@pytest.mark.parametrize("b", ["rinse_morning", "rinse_today"])
+def test_real_cups_and_rinses_do_not_match(a, b):
+    assert curve_distance(REAL[a], REAL[b]) > MAX_CURVE_DISTANCE
+
+
+def test_export_import_keeps_curves():
+    p = Profile("Cup", True, [{"peak_w": 1300.0, "curve": [[0.0, 600.0], [0.5, 1300.0]]}])
+    assert import_profile_data(export_profile(p)) == p
+
+
+@pytest.mark.parametrize("bad", [[[0, 1]], [[0, 1], [1]], [[1, 5], [0, 5]], "x", [[0, True], [1, 2]]])
+def test_import_rejects_bad_curves(bad):
+    data = {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1, "curve": bad}]}
+    with pytest.raises(ValueError, match="curve"):
+        import_profile_data(data)
