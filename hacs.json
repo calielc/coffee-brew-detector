@@ -1,5 +1,7 @@
 {
   "name": "Coffee Brew Detector",
   "render_readme": true,
+  "zip_release": true,
+  "filename": "coffee_brew_detector.zip",
   "homeassistant": "2025.6.0"
 }

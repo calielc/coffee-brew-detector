@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/).
+From 0.2.1 on, every merge into `main` makes a release, and the changes are listed in the
+[GitHub releases](https://github.com/calielc/coffee-brew-detector/releases). This file keeps
+the history before that. The project uses [Semantic Versioning](https://semver.org/).
 
 ## [0.2.0] - 2026-11-28
 
