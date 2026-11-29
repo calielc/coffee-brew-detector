@@ -36,17 +36,20 @@
 
 ## Features
 
-- **Maintenance.** When the water filter was replaced and the machine descaled, when each is due, and a reminder when it is.
-- **Counters per profile.** A profile adds to one or more counters, with an amount each: a double espresso adds 2 to Espresso, a power-up followed by a cup adds 1 to Power up and 1 to Cup.
-- **Learns by example.** Call one action with a name, do the thing on the machine, and the
-  profile is learned. No thresholds to tune: the idle level, the minimum power and the
-  length of pauses inside an action are learned too.
+- **Learns by example.** Open the **Record a profile** dialog (or call one action), give a
+  name, do the thing on the machine, and the profile is learned. No thresholds to tune: the
+  idle level, the minimum power and the length of pauses inside an action are learned too.
 - **Fast, local readings.** A Shelly plug is read directly every 0.5 s, so a 30 s brew
   gives a real curve. Any other power sensor works too, at its own update rate.
-- **One counter per action.** Every profile you record gets a lifetime counter, ready
-  for statistics, dashboards and the Energy panel.
-- **Drink events.** Drinkable profiles fire an event each time they are counted, for
-  your own automations.
+- **Counters.** A profile adds to one or more lifetime counters, with an amount each: a
+  double espresso adds 2 to Espresso, a power-up followed by a cup adds 1 to Power up and 1
+  to Cup. The counters are ready for statistics, dashboards and the Energy panel.
+- **Brewing sensor and drink events.** A binary sensor is on while a drink is on its way,
+  and each drink fires an event, for your own automations.
+- **Device controls.** A switch pauses detection (for example while descaling), and a
+  button cancels a profile recording.
+- **Maintenance.** When the water filter was replaced and the machine descaled, when each
+  is due, and a reminder when it is.
 - **Wave log.** The last 1000 waves are kept with their features and curve, for later
   analysis.
 
@@ -72,8 +75,12 @@
    and is not counted. Examples saved without a curve are compared on summary
    features instead (peak, energy, duration, peaks, time above 1000 W and 1600 W).
 4. **Two actions in one wave.** When two actions come close together (a power-up and a cup less than 30 s apart), they end up in one wave that matches nothing. Such a wave is split at its idle gaps of 10 s or more, and the split in which every part matches a profile is used (the fewest parts first), so each action is counted. While a wave runs, the early naming looks only at what came after the last such gap, once what came before matches a profile on its own.
-5. **Counting.** A matched wave adds one to its profile's counter. If the profile is
-   brewing, a drink event is fired.
+5. **Counting.** A matched wave adds to each counter of its profile (see
+   [Counters](#counters)). If the profile is brewing, a drink event is fired.
+6. **Early naming.** While a wave runs, it is compared with the start of each example.
+   As soon as only one profile can still fit it, the **Recent profile** sensor names it,
+   often halfway through brewing, and the **Brewing** sensor turns on when only drinks can
+   still fit. The matching runs in the background, off Home Assistant's event loop.
 
 ## Requirements
 
@@ -164,7 +171,8 @@ attribute shows `waiting_for_idle`, `waiting_for_wave` or `recording`. When it i
 time) or `cancelled`. To stop it early, press the **Cancel recording** button on the device,
 or call **Cancel profile recording** (`coffee_brew_detector.cancel_record_profile`).
 
-A counter for the profile appears right away. Run it again for the same profile in other
+The recorded wave is counted too, and a counter sensor appears for each new counter right
+away. Run it again for the same profile in other
 situations (cold machine, warm machine, right after another drink): each run adds an
 example next to the others, so matching gets more reliable with every run.
 
@@ -225,7 +233,8 @@ The old fields `drink` (for `brewing`) and `counter` + `count` (for one counter)
 
 ### Correcting a count
 
-To correct a counter, call **Set count** with the value it should have:
+To correct a counter, call **Set count** with the value it should have. The `profile`
+field takes the counter's name (for a Double espresso, that is `Espresso`):
 
 ```yaml
 action: coffee_brew_detector.set_count
@@ -305,15 +314,15 @@ action: coffee_brew_detector.import_profile
 data:
   profile_data:
     format: coffee_brew_detector.profile
-    version: 1
+    version: 2
     name: Cup
     # ...the rest of the exported data
 ```
 
 Each example carries its curve, so an imported profile matches just as well as on the
 coffee maker it came from. Files exported without curves still import; those examples are
-compared on their summary features. Counts are not part of a profile and are not
-exported.
+compared on their summary features. Files from older versions (version 1, with `drink`,
+`counter` and `count`) still import. Counts are not part of a profile and are not exported.
 
 ## Entities
 
@@ -321,8 +330,8 @@ Each coffee maker is one device with these entities:
 
 | Entity | Type | Description |
 | --- | --- | --- |
-| **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes show the recording step, the learned idle level, the start threshold (`start_threshold_w`), the wait time and the reading source. |
-| **Recent profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes list the profiles (drinkable, counter, count, examples) and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), features, curve and `match_distance` (0 is identical to an example, up to 1 is a match). |
+| **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes: `recording_profile` and `recording_step` while recording, `reading_source` (`plug` or `entity`), the learned idle level (`idle_max_w`), the start threshold (`start_threshold_w`) and the idle time that ends a wave (`quiet_s`). |
+| **Recent profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes: `profiles`, with per profile `brewing`, `counters`, `examples`, `examples_with_curve` and `min_peak_w`; and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), `match_distance` (0 is identical to an example, up to 1 is a match), `started`, its features and its curve. |
 | **Brewing** | Binary sensor | On while a drink is on its way: as soon as the wave in progress can only be a drinkable profile, often halfway through brewing. A cup that may still turn out a double cup is a drink either way, so Brewing turns on before the Recent profile sensor can name it. Off 5 s after the machine goes idle (short dips inside a cup keep it on), or as soon as a non-drink (power-up, rinse) could be it. Useful for occupancy or lights. |
 | **Filter / Descale last done** | Sensor (date) | When the filter was last replaced, or the machine last descaled. |
 | **Filter / Descale due** | Sensor (date) | Last done plus the interval. |
@@ -331,7 +340,7 @@ Each coffee maker is one device with these entities:
 | **Filter / Descale mark done** | Button | Done today. |
 | **Detection** | Switch | Off pauses detection (for example while descaling); on resumes it. The same as `stop_detection` and `start_detection`. It is on again after a restart. |
 | **Cancel recording** | Button | Stops a running profile recording without saving. Available only while one runs. |
-| **&lt;Counter name&gt;** | Sensor | One per counter, whatever profiles add to it (Espresso for Espresso and Double espresso). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
+| **&lt;Counter name&gt;** | Sensor | One per counter, whatever profiles add to it (Espresso for Espresso and Double espresso). The lifetime total in `times`, with state class `total`, so a corrected count is also corrected in the statistics. Attributes: `drinkable` (a brewing profile adds to it alone) and `profiles` (which profiles add how much). |
 
 ## Actions
 
@@ -345,11 +354,11 @@ one coffee maker.
 | `cancel_record_profile` | | Stop a running profile recording without saving. |
 | `export_profile` | `profile` | Return a profile as data (see [Sharing profiles](#sharing-profiles)). |
 | `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
-| `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
+| `set_count` | `profile` (the counter's name), `count` (both required) | Set a counter's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counters that no other profile adds to. With `keep_counter: true` the counters and their counts stay. |
 | `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
-| `start_detection` | | Resume detection. |
-| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. |
+| `start_detection` | | Resume detection. The same as turning the **Detection** switch on. |
+| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. The same as turning the **Detection** switch off. |
 
 ## Events
 
@@ -390,15 +399,30 @@ actions:
       message: "{{ trigger.event.data.profile }} number {{ trigger.event.data.count }} is ready"
 ```
 
-Count drinks per day with a **Utility meter** helper: use a profile's counter as the
-input sensor and set the meter cycle to **Daily**.
+Count drinks per day with a **Utility meter** helper: use a counter sensor (for example
+Cup) as the input sensor and set the meter cycle to **Daily**.
+
+Turn on a light while a drink is on its way:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.coffee_maker_brewing
+    to: "on"
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.kitchen
+```
 
 ## Tips and troubleshooting
 
-- **A wave is not recognised** (`last_wave_profile` is empty, nothing counted). It is not close
-  enough to any example. Run `record_profile` for that action once more in the same
-  situation to add an example.
+- **A wave is not recognised** (the **Recent profile** attribute `last_wave_profile` is
+  empty, nothing counted). It is not close enough to any example. Record that profile once
+  more in the same situation (the **Record a profile** dialog, pick the existing profile) to
+  add an example.
 - **A count is wrong.** Correct it with `set_count`.
+- **Record a profile says detection is off.** Turn the **Detection** switch on first.
 - **Short standby blips.** Some machines draw a few watts now and then while idle. They
   stay below the 10 W start threshold, so they start no wave. A blip a bit above it never
   reaches half the smallest profile peak, so it is not counted.
