@@ -108,7 +108,7 @@ class CoffeeEngine:
         self.counts_total: dict[str, int] = {}
         self.idle_max_w: float | None = None
         self.last_wave: Wave | None = None
-        self.current_profile: str | None = None  # last recognised profile, shown by the Profile sensor
+        self.current_profile: str | None = None  # last recognised profile, shown by the Recent profile sensor
         self._early: tuple[str | None, int] = (None, 0)  # candidate for the wave in progress, streak
         self._before_wave: str | None = None  # current_profile when the wave in progress started
         self.brewing = False  # a drink is on its way (the wave in progress can only be a drink)
