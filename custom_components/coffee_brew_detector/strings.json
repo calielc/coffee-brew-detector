@@ -121,7 +121,7 @@
         },
         "counters": {
           "name": "Counters",
-          "description": "What one wave of this profile adds, per counter, for example {\"Espresso\": 2} for a double espresso or {\"Power up\": 1, \"Cup\": 1}. Leave empty for the profile's own counter, +1."
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso, or Power up: 1 and Cup: 1. Leave empty for the profile's own counter, +1."
         },
         "config_entry_id": {
           "name": "Coffee maker",
@@ -263,7 +263,7 @@
         },
         "counters": {
           "name": "Counters",
-          "description": "What one wave of this profile adds, per counter, for example {\"Espresso\": 2} for a double espresso or {\"Power up\": 1, \"Cup\": 1}. Leave empty for the profile's own counter, +1."
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso, or Power up: 1 and Cup: 1. Leave empty for the profile's own counter, +1."
         },
         "settle_time": {
           "name": "Settle time",
