@@ -20,6 +20,7 @@ from detector import (
     count_peaks,
     curve_distance,
     distance,
+    drink_on_its_way,
     dtw_gap,
     export_profile,
     import_profile_data,
@@ -335,3 +336,29 @@ def test_import_rejects_bad_counter_settings(key, value):
     data = {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1}], key: value}
     with pytest.raises(ValueError, match=key):
         import_profile_data(data)
+
+
+# ---- drink on its way ------------------------------------------------------
+
+
+def _verdicts(curve, profiles):
+    return [drink_on_its_way(curve[: i + 1], profiles) for i in range(len(curve))]
+
+
+def test_a_cup_is_a_drink_before_the_profile_is_known():
+    profiles = _profiles(double=True)  # cup or double cup: not named early, but a drink either way
+    cup = REAL["cup_today"]
+    verdicts = _verdicts(cup, profiles)
+    first = verdicts.index(True)
+    assert cup[first][0] < 0.6 * cup[-1][0]
+    assert all(sure_profile(cup[: i + 1], profiles) is None for i in range(len(cup)))
+
+
+def test_power_up_and_rinse_are_never_a_drink():
+    profiles = _profiles(double=True)
+    for name in ("power_up_cold", "power_up_warm", "rinse_today"):
+        assert True not in _verdicts(REAL[name], profiles), name
+
+
+def test_nothing_known_yet_is_none():
+    assert drink_on_its_way([[0, 600.0], [0.5, 600.0]], {}) is None

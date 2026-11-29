@@ -51,7 +51,7 @@
         }
       },
       "profile": {
-        "name": "Profile"
+        "name": "Recent profile"
       },
       "filter_last_done": {
         "name": "Filter last done"
@@ -67,6 +67,9 @@
       }
     },
     "binary_sensor": {
+      "brewing": {
+        "name": "Brewing"
+      },
       "filter_overdue": {
         "name": "Filter overdue"
       },

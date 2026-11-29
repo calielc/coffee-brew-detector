@@ -1,4 +1,4 @@
-"""<Task> overdue: on from the day a maintenance task (filter, descaling) is due."""
+"""Brewing: a drink is on its way. <Task> overdue: a maintenance task (filter, descaling) is due."""
 
 from __future__ import annotations
 
@@ -16,7 +16,18 @@ from .maintenance import TASKS
 async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([OverdueSensor(entry.runtime_data, task) for task in TASKS])
+    engine = entry.runtime_data
+    async_add_entities([BrewingSensor(engine, "brewing"), *(OverdueSensor(engine, task) for task in TASKS)])
+
+
+class BrewingSensor(CoffeeEntity, BinarySensorEntity):
+    """On while the wave in progress can only be a drinkable profile."""
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    @property
+    def is_on(self) -> bool:
+        return self.engine.brewing
 
 
 class OverdueSensor(CoffeeEntity, BinarySensorEntity):

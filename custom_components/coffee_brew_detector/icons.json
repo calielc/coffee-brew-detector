@@ -27,6 +27,12 @@
       }
     },
     "binary_sensor": {
+      "brewing": {
+        "default": "mdi:coffee-maker-outline",
+        "state": {
+          "on": "mdi:coffee"
+        }
+      },
       "filter_overdue": {
         "default": "mdi:filter",
         "state": {
