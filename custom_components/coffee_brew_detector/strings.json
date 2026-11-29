@@ -103,9 +103,9 @@
           "name": "Profile",
           "description": "For example Cup, Espresso or Power up. A new name creates the profile; an existing one gets another example."
         },
-        "drink": {
-          "name": "Is a drink",
-          "description": "Count this profile as a drink."
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event."
         },
         "timeout": {
           "name": "Timeout",
@@ -119,13 +119,9 @@
           "name": "Minimum power",
           "description": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
         },
-        "counter": {
-          "name": "Counter",
-          "description": "The counter this profile adds to, for example Cup for a double cup. Leave empty for the profile's own counter."
-        },
-        "count": {
-          "name": "Adds",
-          "description": "How much one wave of this profile adds to its counter, for example 2 for a double cup. Default 1."
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example {\"Espresso\": 2} for a double espresso or {\"Power up\": 1, \"Cup\": 1}. Leave empty for the profile's own counter, +1."
         },
         "config_entry_id": {
           "name": "Coffee maker",
@@ -246,6 +242,36 @@
         "date": {
           "name": "Date",
           "description": "When it was done. Leave empty for today."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "update_profile": {
+      "name": "Update profile",
+      "description": "Change a profile's brewing flag, counters, settle time or minimum power without recording it again. Counters it no longer adds to keep their count.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "The profile to change."
+        },
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event."
+        },
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example {\"Espresso\": 2} for a double espresso or {\"Power up\": 1, \"Cup\": 1}. Leave empty for the profile's own counter, +1."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "How long the machine must be idle after the action before the wave is saved. Default 30 s, or longer when a profile has long pauses. Saved with the profile."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
         },
         "config_entry_id": {
           "name": "Coffee maker",

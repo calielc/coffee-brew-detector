@@ -64,20 +64,19 @@ class Profile:
     """A named kind of wave, learned from examples."""
 
     name: str
-    drink: bool
+    brewing: bool  # a drink: turns the Brewing sensor on and fires the drink event
     examples: list[dict[str, float]] = field(default_factory=list)
     min_power_w: float | None = None  # set by the user; None = learned from the examples
     settle_s: float | None = None  # idle time that ends this profile's wave; None = default
-    counter: str | None = None  # counter this profile adds to; None = its own counter
-    count: int = 1  # how much one wave adds, e.g. 2 for a double cup counted as cups
+    counters: dict[str, int] = field(default_factory=dict)  # counter -> amount; empty = {name: 1}
 
     def as_dict(self) -> dict:
         return asdict(self)
 
     @property
-    def counter_name(self) -> str:
-        """The counter a wave of this profile adds to."""
-        return self.counter or self.name
+    def amounts(self) -> dict[str, int]:
+        """What one wave of this profile adds, per counter."""
+        return dict(self.counters) or {self.name: 1}
 
     @property
     def floor_w(self) -> float:
@@ -356,7 +355,7 @@ def drink_on_its_way(curve: list[list[float]], profiles: dict[str, Profile]) -> 
     found = partial_candidates(curve, profiles)
     if not found:
         return None
-    if not all(profiles[name].drink for name in found):
+    if not all(profiles[name].brewing for name in found):
         return False
     shortest = min(
         (active_seconds(ex["curve"]) for name in found for ex in profiles[name].examples if ex.get("curve")),
@@ -390,7 +389,47 @@ def match(wave: Wave, profiles: dict[str, Profile]) -> None:
 
 
 EXPORT_FORMAT = "coffee_brew_detector.profile"
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2  # 2: brewing + counters; 1 (still read): drink + counter + count
+
+
+def counters_from(name: str, data: dict) -> dict[str, int]:
+    """The counters of stored or exported profile data, also in the old counter + count form."""
+    if data.get("counters") is not None:
+        return clean_counters(data["counters"])
+    counter, count = data.get("counter"), data.get("count", 1)
+    if counter is None and count == 1 and not isinstance(count, bool):
+        return {}
+    if counter is not None and (not isinstance(counter, str) or not counter.strip()):
+        raise ValueError("counter must be a name")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("count must be a whole number of 1 or more")
+    return {(counter or name).strip(): count}
+
+
+def clean_counters(counters: object) -> dict[str, int]:
+    """A valid {counter name: amount} map, or ValueError."""
+    if not isinstance(counters, dict) or not counters:
+        raise ValueError("counters must map counter names to amounts")
+    clean = {}
+    for key, amount in counters.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("counters must map counter names to amounts")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
+            raise ValueError("each counter amount must be a whole number of 1 or more")
+        clean[key.strip()] = amount
+    return clean
+
+
+def profile_from_stored(name: str, data: dict) -> Profile:
+    """A profile from the integration's storage, also when saved by an older version."""
+    return Profile(
+        name=name,
+        brewing=bool(data.get("brewing", data.get("drink", False))),
+        examples=data.get("examples", []),
+        min_power_w=data.get("min_power_w"),
+        settle_s=data.get("settle_s"),
+        counters={} if data.get("counters") == {} else counters_from(name, data),  # {} = its own counter
+    )
 
 
 def export_profile(p: Profile) -> dict:
@@ -399,11 +438,10 @@ def export_profile(p: Profile) -> dict:
         "format": EXPORT_FORMAT,
         "version": EXPORT_VERSION,
         "name": p.name,
-        "drink": p.drink,
+        "brewing": p.brewing,
         "min_power_w": p.min_power_w,
         "settle_s": p.settle_s,
-        "counter": p.counter,
-        "count": p.count,
+        "counters": p.amounts,
         "examples": [dict(ex) for ex in p.examples],
     }
 
@@ -439,8 +477,10 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
     """Read exported profile data. Raises ValueError when it is not valid."""
     if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
         raise ValueError(f"Not an exported profile (format must be {EXPORT_FORMAT})")
-    if data.get("version") != EXPORT_VERSION:
-        raise ValueError(f"Unsupported profile version {data.get('version')}; this version reads {EXPORT_VERSION}")
+    if data.get("version") not in (1, EXPORT_VERSION):
+        raise ValueError(
+            f"Unsupported profile version {data.get('version')}; this version reads 1 and {EXPORT_VERSION}"
+        )
     name = (name or data.get("name") or "").strip()
     if not name:
         raise ValueError("The profile has no name")
@@ -455,31 +495,17 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
         if "curve" in ex:
             item["curve"] = _curve(ex["curve"])
         clean.append(item)
+    counters = counters_from(name, data)
+    if counters == {name: 1}:
+        counters = {}
     return Profile(
         name=name,
-        drink=bool(data.get("drink", False)),
+        brewing=bool(data.get("brewing", data.get("drink", False))),
         examples=clean,
         min_power_w=_optional_number(data, "min_power_w"),
         settle_s=_optional_number(data, "settle_s"),
-        counter=_optional_name(data, "counter"),
-        count=_count(data),
+        counters=counters,
     )
-
-
-def _optional_name(data: dict, key: str) -> str | None:
-    value = data.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{key} must be a name")
-    return value.strip()
-
-
-def _count(data: dict) -> int:
-    value = data.get("count", 1)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError("count must be a whole number of 1 or more")
-    return value
 
 
 def idle_gaps(curve: list[list[float]], start_w: float, min_gap_s: float = SPLIT_GAP_S) -> list[tuple[float, float]]:
@@ -578,4 +604,13 @@ def current_part(curve: list[list[float]], profiles: dict[str, Profile], start_w
 
 def is_drink(wave: Wave, profiles: dict[str, Profile]) -> bool:
     p = profiles.get(wave.profile) if wave.profile else None
-    return bool(p and p.drink)
+    return bool(p and p.brewing)
+
+
+def drink_counters(profiles: dict[str, Profile]) -> set[str]:
+    """Counters that count drinks: those a brewing profile adds to on its own.
+
+    "Power up + cup" adds to Power up and Cup, but only Cup is a drink counter,
+    because the Cup profile (brewing) adds to Cup alone.
+    """
+    return {next(iter(p.amounts)) for p in profiles.values() if p.brewing and len(p.amounts) == 1}
