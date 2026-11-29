@@ -71,7 +71,8 @@
    standby blips never count. When nothing is close enough, the wave stays *unknown*
    and is not counted. Examples saved without a curve are compared on summary
    features instead (peak, energy, duration, peaks, time above 1000 W and 1600 W).
-4. **Counting.** A matched wave adds one to its profile's counter. If the profile is
+4. **Two actions in one wave.** When two actions come close together (a power-up and a cup less than 30 s apart), they end up in one wave that matches nothing. Such a wave is split at its idle gaps of 10 s or more, and the split in which every part matches a profile is used (the fewest parts first), so each action is counted. While a wave runs, the early naming looks only at what came after the last such gap, once what came before matches a profile on its own.
+5. **Counting.** A matched wave adds one to its profile's counter. If the profile is
    drinkable, a drink event is fired.
 
 ## Requirements

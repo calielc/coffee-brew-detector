@@ -18,15 +18,19 @@ from detector import (
     Wave,
     WaveDetector,
     count_peaks,
+    current_part,
     curve_distance,
+    cut,
     distance,
     drink_on_its_way,
     dtw_gap,
     export_profile,
+    idle_gaps,
     import_profile_data,
     match,
     quiet_seconds,
     resample,
+    split_match,
     start_threshold,
     sure_profile,
     wave_features,
@@ -362,3 +366,72 @@ def test_power_up_and_rinse_are_never_a_drink():
 
 def test_nothing_known_yet_is_none():
     assert drink_on_its_way([[0, 600.0], [0.5, 600.0]], {}) is None
+
+
+# ---- two actions close together in one wave -------------------------------------
+
+
+def _all_profiles():
+    return {
+        "Power up": Profile(
+            "Power up",
+            False,
+            [{"peak_w": 1798.0, "curve": REAL["power_up_warm"]}, {"peak_w": 1814.0, "curve": REAL["power_up_cold"]}],
+        ),
+        "Cup": Profile(
+            "Cup",
+            True,
+            [{"peak_w": 1353.0, "curve": REAL["cup_morning"]}, {"peak_w": 1358.0, "curve": REAL["cup_today"]}],
+        ),
+        "Rinsing off": Profile("Rinsing off", False, [{"peak_w": 48.0, "curve": REAL["rinse_morning"]}]),
+        "Espresso": Profile("Espresso", True, [{"peak_w": 1309.0, "curve": REAL["espresso"]}]),
+        "Double espresso": Profile(
+            "Double espresso", True, [{"peak_w": 1297.0, "curve": REAL["double_espresso"]}], counter="Espresso", count=2
+        ),
+    }
+
+
+def _real_wave(name):
+    curve = REAL[name]
+    return Wave(
+        id=name,
+        started=1_000_000.0,
+        ended=1_000_000.0 + curve[-1][0],
+        curve=curve,
+        features=wave_features([(t, w) for t, w in curve], 300.0, START_W),
+    )
+
+
+def test_idle_gaps_and_cut():
+    c = [[0, 600.0], [1, 600.0], [2, 2.0], [14, 2.0], [15, 1200.0], [16, 1200.0], [17, 2.0]]
+    assert idle_gaps(c, 10.0) == [(2, 15)]
+    assert cut(c, 15, 99, 10.0) == (15, [[0, 1200.0], [1, 1200.0]])
+
+
+def test_a_power_up_and_a_cup_in_one_wave_are_split():
+    wave = _real_wave("power_up_then_cup")
+    profiles = _all_profiles()
+    match(wave, profiles)
+    assert wave.profile is None
+    parts = split_match(wave, profiles, START_W)
+    assert [p.profile for p in parts] == ["Power up", "Cup"]
+    assert parts[1].started > parts[0].ended
+    assert all(p.source == "split" for p in parts)
+
+
+@pytest.mark.parametrize("name", ["power_up_cold", "power_up_warm", "cup_today", "espresso", "double_espresso"])
+def test_single_actions_match_whole(name):
+    wave = _real_wave(name)
+    match(wave, _all_profiles())
+    assert wave.profile is not None
+
+
+def test_a_cup_after_a_power_up_is_never_guessed_as_a_double_espresso():
+    c, profiles = REAL["power_up_then_cup"], _all_profiles()
+    named = {sure_profile(current_part(c[: i + 1], profiles, START_W), profiles) for i in range(len(c))}
+    assert "Double espresso" not in named
+
+
+def test_the_power_ups_own_pause_does_not_cut_it():
+    c, profiles = REAL["power_up_warm"], _all_profiles()
+    assert current_part(c, profiles, START_W) == c

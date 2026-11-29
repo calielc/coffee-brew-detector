@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from itertools import pairwise
+from itertools import combinations, pairwise
 import math
 import uuid
 
@@ -24,6 +24,8 @@ ACTIVE_FRACTION = 0.25  # "active" = at or above this share of the wave's peak
 MAX_ACTIVE_RATIO = 1.4  # active time may differ this much (same action: up to ~1.1; a double: ~1.8)
 SURE_MIN_FRACTION = 0.5  # a wave in progress is named only after half the example's active time
 SURE_STREAK = 3  # ...and only after it was the single candidate this many checks in a row
+SPLIT_GAP_S = 10.0  # an unrecognised wave may be split at idle gaps at least this long
+MAX_SPLIT_PARTS = 4  # into at most this many parts
 
 # Feature scales for the distance: one "unit" of difference per feature.
 SCALES = {
@@ -478,6 +480,100 @@ def _count(data: dict) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError("count must be a whole number of 1 or more")
     return value
+
+
+def idle_gaps(curve: list[list[float]], start_w: float, min_gap_s: float = SPLIT_GAP_S) -> list[tuple[float, float]]:
+    """(start, end) seconds of the idle stretches inside a curve that last at least min_gap_s."""
+    gaps, gap_start = [], None
+    for t, w in curve:
+        if w < start_w:
+            gap_start = t if gap_start is None else gap_start
+        else:
+            if gap_start is not None and t - gap_start >= min_gap_s:
+                gaps.append((gap_start, t))
+            gap_start = None
+    return gaps
+
+
+def cut(curve: list[list[float]], start: float, end: float, start_w: float) -> tuple[float, list[list[float]]]:
+    """The active part of a curve between start and end seconds: (its offset, the part rebased to 0 s)."""
+    part = [p for p in curve if start <= p[0] < end]
+    active = [i for i, (_, w) in enumerate(part) if w >= start_w]
+    if not active:
+        return 0.0, []
+    part = part[active[0] : active[-1] + 1]
+    offset = part[0][0]
+    return offset, [[round(t - offset, 1), w] for t, w in part]
+
+
+def _part_wave(whole: Wave, offset: float, curve: list[list[float]], since_prev: float, start_w: float) -> Wave:
+    started = whole.started + offset
+    samples = [(started + t, w) for t, w in curve]
+    return Wave(
+        id=uuid.uuid4().hex[:12],
+        started=started,
+        ended=samples[-1][0],
+        curve=curve,
+        features=wave_features(samples, since_prev, start_w),
+    )
+
+
+def split_match(wave: Wave, profiles: dict[str, Profile], start_w: float) -> list[Wave] | None:
+    """Split an unrecognised wave at its idle gaps into parts that each match a profile.
+
+    Two actions close together (a power-up and a cup 20 s apart) end up in one
+    wave. The fewest cuts win; with the same number of parts, the lowest total
+    distance. None when no split makes every part match.
+    """
+    gaps = idle_gaps(wave.curve, start_w)
+    for cuts in range(1, min(len(gaps), MAX_SPLIT_PARTS - 1) + 1):
+        best, best_total = None, math.inf
+        for chosen in combinations(gaps, cuts):
+            bounds = [0.0, *(x for gap in chosen for x in gap), math.inf]
+            parts, prev_end = [], None
+            for start, end in zip(bounds[0::2], bounds[1::2], strict=True):
+                offset, curve = cut(wave.curve, start, end, start_w)
+                if len(curve) < 2:
+                    break
+                since_prev = (
+                    wave.features.get("since_prev_s", SINCE_PREV_CAP_S) if prev_end is None else offset - prev_end
+                )
+                part = _part_wave(wave, offset, curve, since_prev, start_w)
+                match(part, profiles)
+                if part.profile is None:
+                    break
+                part.source = "split"
+                parts.append(part)
+                prev_end = offset + curve[-1][0]
+            else:
+                total = sum(p.distance or 0.0 for p in parts)
+                if total < best_total:
+                    best, best_total = parts, total
+        if best:
+            return best
+    return None
+
+
+def current_part(curve: list[list[float]], profiles: dict[str, Profile], start_w: float) -> list[list[float]]:
+    """The part of a wave in progress to name: after its last long idle gap, when what came before is done.
+
+    What came before counts as done when it matches a profile on its own (a
+    power-up before a cup); otherwise the whole wave is the part (a power-up's own
+    pause, where the first half alone is nothing).
+    """
+    gaps = idle_gaps(curve, start_w)
+    if not gaps:
+        return curve
+    gap_start, gap_end = gaps[-1]
+    _, head = cut(curve, 0.0, gap_start, start_w)
+    _, tail = cut(curve, gap_end, math.inf, start_w)
+    if len(head) < 2 or len(tail) < 2:
+        return curve
+    probe = Wave(
+        id="", started=0.0, ended=head[-1][0], curve=head, features=wave_features(head, SINCE_PREV_CAP_S, start_w)
+    )
+    match(probe, profiles)
+    return tail if probe.profile else curve
 
 
 def is_drink(wave: Wave, profiles: dict[str, Profile]) -> bool:

@@ -35,12 +35,14 @@ from .detector import (
     Profile,
     Wave,
     WaveDetector,
+    current_part,
     drink_on_its_way,
     export_profile,
     import_profile_data,
     is_drink,
     match,
     quiet_seconds,
+    split_match,
     start_threshold,
     sure_profile,
 )
@@ -111,6 +113,7 @@ class CoffeeEngine:
         self.current_profile: str | None = None  # last recognised profile, shown by the Recent profile sensor
         self._early: tuple[str | None, int] = (None, 0)  # candidate for the wave in progress, streak
         self._before_wave: str | None = None  # current_profile when the wave in progress started
+        self._named_early = False  # the Recent profile was set by an early guess during this wave
         self.brewing = False  # a drink is on its way (the wave in progress can only be a drink)
         self._brewing_streak = 0
         self._idle_since: float | None = None  # when the power last dropped below the start threshold
@@ -269,13 +272,13 @@ class CoffeeEngine:
         """Name the wave in progress as soon as only one profile still fits it."""
         if not self.detector.active or self.learning:
             return
-        curve = self.detector.curve_so_far()
+        curve = current_part(self.detector.curve_so_far(), self.profiles, self.detector.start_w)
         name = sure_profile(curve, self.profiles)
         previous, streak = self._early
         streak = streak + 1 if name and name == previous else (1 if name else 0)
         self._early = (name, streak)
         if name and streak >= SURE_STREAK and self.current_profile != name:
-            self.current_profile = name
+            self.current_profile, self._named_early = name, True
             self._notify()
         self._update_brewing(drink_on_its_way(curve, self.profiles))
 
@@ -397,18 +400,25 @@ class CoffeeEngine:
         too_small = learn and learn.min_power_w is not None and wave.features["peak_w"] < learn.min_power_w
         if learn and learn.phase == PHASE_RECORDING and too_small:
             learn.phase = PHASE_WAITING_FOR_WAVE  # not the action; keep waiting until the timeout
-        if learn and learn.phase == PHASE_RECORDING:
+        recording = bool(learn and learn.phase == PHASE_RECORDING)
+        parts = None if recording or wave.profile else split_match(wave, self.profiles, self.detector.start_w)
+        if recording:
             self._learn(wave)
         elif wave.profile:
             self._count(wave, wave.profile)
-        if wave.profile:
-            self.current_profile = wave.profile  # the final match wins over an early guess
-        elif self._early[1] >= SURE_STREAK:
+        for part in parts or []:  # two actions close together, counted one by one
+            self._count(part, part.profile)
+            self._log(part)
+        final = parts[-1] if parts else wave
+        if final.profile:
+            self.current_profile = final.profile  # the final match wins over an early guess
+        elif self._named_early:
             self.current_profile = self._before_wave  # the early guess did not hold
-        self._early = (None, 0)
+        self._early, self._named_early = (None, 0), False
         self.brewing, self._brewing_streak = False, 0  # the drink (if any) is done
-        self.last_wave = wave
-        self._log(wave)
+        self.last_wave = final
+        if not parts:
+            self._log(wave)
         self._save()
         self._notify()
 
