@@ -1,4 +1,4 @@
-"""<Task> mark done: a maintenance task (filter, descaling) was done today."""
+"""<Task> mark done: a maintenance task (filter, descaling) was done today. Cancel recording."""
 
 from __future__ import annotations
 
@@ -15,7 +15,10 @@ from .maintenance import TASKS
 async def async_setup_entry(
     hass: HomeAssistant, entry: CoffeeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([MarkDoneButton(entry.runtime_data, task) for task in TASKS])
+    engine = entry.runtime_data
+    async_add_entities(
+        [CancelRecordingButton(engine, "cancel_recording"), *(MarkDoneButton(engine, task) for task in TASKS)]
+    )
 
 
 class MarkDoneButton(CoffeeEntity, ButtonEntity):
@@ -25,3 +28,14 @@ class MarkDoneButton(CoffeeEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self.engine.mark_done(self.task)
+
+
+class CancelRecordingButton(CoffeeEntity, ButtonEntity):
+    """Stop a running profile recording without saving. Available only while one runs."""
+
+    @property
+    def available(self) -> bool:
+        return self.engine.learning is not None
+
+    async def async_press(self) -> None:
+        self.engine.cancel_record_profile()
