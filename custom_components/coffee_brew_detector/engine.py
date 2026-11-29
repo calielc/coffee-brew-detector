@@ -51,6 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 DRINK_EVENT = f"{DOMAIN}_drink"
 RECORD_PROFILE_EVENT = f"{DOMAIN}_record_profile"
 
+BREWING_IDLE_OFF_S = 5.0  # Brewing turns off after this long idle (dips inside a cup are 2-4 s)
 IDLE_CONFIRM_S = 5.0  # record_profile: idle must hold this long before waiting for the wave
 DEFAULT_TIMEOUT_S = 60.0  # record_profile: give up when no wave starts within this time
 
@@ -112,6 +113,7 @@ class CoffeeEngine:
         self._before_wave: str | None = None  # current_profile when the wave in progress started
         self.brewing = False  # a drink is on its way (the wave in progress can only be a drink)
         self._brewing_streak = 0
+        self._idle_since: float | None = None  # when the power last dropped below the start threshold
         self.learning: Learning | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
@@ -252,6 +254,10 @@ class CoffeeEngine:
                 self._handle(wave)
         if self.learning:
             self._learning_sample(ts, watts)
+        self._idle_since = (self._idle_since or ts) if watts < self.detector.start_w else None
+        if self.brewing and self._idle_since is not None and ts - self._idle_since >= BREWING_IDLE_OFF_S:
+            self.brewing, self._brewing_streak = False, 0  # the drink is done; no need to wait for the wave end
+            self._notify()
         if self.detector.active and not was_active:
             self._before_wave, self._early = self.current_profile, (None, 0)
         if self.detector.active != was_active:
@@ -274,12 +280,17 @@ class CoffeeEngine:
         self._update_brewing(drink_on_its_way(curve, self.profiles))
 
     def _update_brewing(self, verdict: bool | None) -> None:
-        """Brewing turns on after SURE_STREAK checks that only drinks fit, off when a non-drink fits."""
-        if verdict is True:
+        """Brewing turns on after SURE_STREAK checks that only drinks fit, off when a non-drink fits.
+
+        It does not turn on while the machine is idle; sample() turns it off after BREWING_IDLE_OFF_S idle.
+        """
+        idle = self._idle_since is not None
+        if verdict is True and not idle:
             self._brewing_streak += 1
         elif verdict is False:
             self._brewing_streak = 0
-        brewing = False if verdict is False else (self.brewing or self._brewing_streak >= SURE_STREAK)
+        ready = self._brewing_streak >= SURE_STREAK and not idle
+        brewing = False if verdict is False else (self.brewing or ready)
         if brewing != self.brewing:
             self.brewing = brewing
             self._notify()

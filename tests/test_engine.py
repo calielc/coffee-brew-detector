@@ -386,3 +386,26 @@ def test_brewing_stays_off_for_a_non_drink(engine):
         engine.sample(ts, watts)
         tick(engine, ts)
         assert not engine.brewing
+
+
+def test_brewing_goes_off_soon_after_the_machine_is_idle(engine):
+    from custom_components.coffee_brew_detector.engine import BREWING_IDLE_OFF_S
+
+    t = _with_cup(engine)
+    t = feed(engine, curve((300, IDLE), start=t))
+    on_after_dip = False
+    for ts, watts in curve(*CUP, start=t):  # 20 s brew, 4 s dip, 25 s brew
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        if ts - t > 26:  # after the dip
+            on_after_dip = on_after_dip or engine.brewing
+    assert on_after_dip  # the 4 s dip inside the cup did not end it
+    assert engine.brewing
+    t += 49
+    off_at = None
+    for ts, watts in curve((35, IDLE), start=t):
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        if off_at is None and not engine.brewing:
+            off_at = ts - t
+    assert off_at is not None and off_at <= BREWING_IDLE_OFF_S + 1  # well before the 30 s that end the wave
