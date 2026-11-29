@@ -132,8 +132,10 @@ each one like this:
    press **Configure** on the coffee maker and pick **Record a profile**. The dialog has the
    same fields as the **Record profile** action (`coffee_brew_detector.record_profile`),
    which scripts and automations can call instead. Fill in at least:
-   - `profile`: a name, for example `Espresso`;
-   - `brewing`: `true` if it makes a drink (it turns the **Brewing** sensor on and fires the drink event), else `false`.
+   - **Profile**: pick an existing profile to add another example, or type a new name, for example `Espresso`;
+   - **Brewing**: on if it makes a drink (it turns the **Brewing** sensor on and fires the drink event).
+
+   Press **Submit**. Detection must be on (the **Detection** switch).
 2. Do the action on the coffee maker within a minute.
 3. That's it. The integration:
    1. confirms the machine is idle and learns its idle level;
@@ -147,7 +149,7 @@ data:
   brewing: true
 ```
 
-Optional fields:
+Optional fields (the dialog has the same ones):
 
 | Field | Default | Description |
 | --- | --- | --- |
@@ -159,7 +161,8 @@ Optional fields:
 The **Status** sensor shows `recording` while it works, and its `recording_step`
 attribute shows `waiting_for_idle`, `waiting_for_wave` or `recording`. When it is done, a
 `coffee_brew_detector_record_profile` event reports `saved`, `timeout` (no action in
-time) or `cancelled`. Call **Cancel profile recording** to stop it early.
+time) or `cancelled`. To stop it early, press the **Cancel recording** button on the device,
+or call **Cancel profile recording** (`coffee_brew_detector.cancel_record_profile`).
 
 A counter for the profile appears right away. Run it again for the same profile in other
 situations (cold machine, warm machine, right after another drink): each run adds an
@@ -184,6 +187,13 @@ profile adds 1 to a counter with its own name. Some examples:
   brewing: true
   counters: {"Espresso": 2}
 ```
+
+In the **Record a profile** dialog, **Counters** is a list. Press **Add** for each counter
+one wave adds to, pick the counter (or type a new name) and set the amount. For a double
+espresso, add one row: `Espresso`, amount `2`. For the morning routine, add two rows:
+`Power up` 1 and `Cup` 1. Leave the list empty for the profile's own counter, +1.
+
+In an action, `counters` is a map of counter to amount:
 
 ```yaml
 action: coffee_brew_detector.record_profile
