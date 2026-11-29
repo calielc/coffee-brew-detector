@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
@@ -35,18 +36,16 @@ from .detector import (
     Profile,
     Wave,
     WaveDetector,
-    current_part,
+    classify,
     drink_counters,
-    drink_on_its_way,
+    early_verdict,
     export_profile,
     import_profile_data,
     is_drink,
-    match,
     profile_from_stored,
     quiet_seconds,
-    split_match,
+    snapshot_profiles,
     start_threshold,
-    sure_profile,
 )
 from .maintenance import Task, load_tasks
 
@@ -128,6 +127,12 @@ class CoffeeEngine:
         self.detecting = True
         self.tasks: dict[str, Task] = load_tasks(None)
         self._overdue: dict[str, bool] = {}
+        # Matching runs in the executor, off the event loop. Finished waves wait here and are
+        # handled one at a time, in order; an early check is skipped while the last one still runs.
+        self._pending: deque[Wave] = deque()
+        self._handling = False
+        self._early_busy = False
+        self._wave_number = 0  # goes up when a wave starts, so a late early check for an old wave is dropped
 
     # ---- listeners -------------------------------------------------------
 
@@ -233,7 +238,7 @@ class CoffeeEngine:
             self._notify()
         wave = self.detector.flush(now)
         if wave:
-            self._handle(wave)
+            self._wave_done(wave)
         else:
             self._recognise_early()
 
@@ -244,7 +249,7 @@ class CoffeeEngine:
         was_active = self.detector.active
         for wave in (self.detector.flush(ts), self.detector.feed(ts, watts)):
             if wave:
-                self._handle(wave)
+                self._wave_done(wave)
         if self.learning:
             self._learning_sample(ts, watts)
         self._idle_since = (self._idle_since or ts) if watts < self.detector.start_w else None
@@ -253,24 +258,44 @@ class CoffeeEngine:
             self._notify()
         if self.detector.active and not was_active:
             self._before_wave, self._early = self.current_profile, (None, 0)
+            self._wave_number += 1
         if self.detector.active != was_active:
             self._notify()
 
     # ---- early recognition -----------------------------------------------
 
     def _recognise_early(self) -> None:
-        """Name the wave in progress as soon as only one profile still fits it."""
-        if not self.detector.active or self.learning:
+        """Name the wave in progress as soon as only one profile still fits it (the check runs in the executor)."""
+        if not self.detector.active or self.learning or self._early_busy:
             return
-        curve = current_part(self.detector.curve_so_far(), self.profiles, self.detector.start_w)
-        name = sure_profile(curve, self.profiles)
+        self._early_busy = True
+        self.entry.async_create_background_task(
+            self.hass,
+            self._async_recognise_early(
+                self._wave_number, self.detector.curve_so_far(), snapshot_profiles(self.profiles), self.detector.start_w
+            ),
+            f"{DOMAIN} early recognition",
+        )
+
+    async def _async_recognise_early(
+        self, wave_number: int, curve: list[list[float]], profiles: dict[str, Profile], start_w: float
+    ) -> None:
+        try:
+            name, drink = await self.hass.async_add_executor_job(early_verdict, curve, profiles, start_w)
+        finally:
+            self._early_busy = False
+        if wave_number != self._wave_number or not self.detector.active or self.learning:
+            return  # the wave ended, or learning started, while the check ran
+        self._apply_early(name, drink)
+
+    def _apply_early(self, name: str | None, drink: bool | None) -> None:
         previous, streak = self._early
         streak = streak + 1 if name and name == previous else (1 if name else 0)
         self._early = (name, streak)
         if name and streak >= SURE_STREAK and self.current_profile != name:
             self.current_profile, self._named_early = name, True
             self._notify()
-        self._update_brewing(drink_on_its_way(curve, self.profiles))
+        self._update_brewing(drink)
 
     def _update_brewing(self, verdict: bool | None) -> None:
         """Brewing turns on after SURE_STREAK checks that only drinks fit, off when a non-drink fits.
@@ -378,14 +403,31 @@ class CoffeeEngine:
 
     # ---- waves -----------------------------------------------------------
 
-    def _handle(self, wave: Wave) -> None:
-        match(wave, self.profiles)
+    def _wave_done(self, wave: Wave) -> None:
+        """Queue a finished wave; one background task handles the queue in order."""
+        self._pending.append(wave)
+        if not self._handling:
+            self._handling = True
+            self.entry.async_create_background_task(self.hass, self._async_handle_pending(), f"{DOMAIN} waves")
+
+    async def _async_handle_pending(self) -> None:
+        try:
+            while self._pending:
+                await self._async_handle(self._pending.popleft())
+        finally:
+            self._handling = False
+
+    async def _async_handle(self, wave: Wave) -> None:
         learn = self.learning
         too_small = learn and learn.min_power_w is not None and wave.features["peak_w"] < learn.min_power_w
         if learn and learn.phase == PHASE_RECORDING and too_small:
             learn.phase = PHASE_WAITING_FOR_WAVE  # not the action; keep waiting until the timeout
         recording = bool(learn and learn.phase == PHASE_RECORDING)
-        parts = None if recording or wave.profile else split_match(wave, self.profiles, self.detector.start_w)
+        parts = await self.hass.async_add_executor_job(
+            classify, wave, snapshot_profiles(self.profiles), self.detector.start_w, not recording
+        )
+        if recording and self.learning is not learn:
+            recording = False  # learning was cancelled while the wave was matched
         if recording:
             self._learn(wave)
         elif wave.profile:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from itertools import combinations, pairwise
 import math
 import uuid
@@ -614,3 +614,28 @@ def drink_counters(profiles: dict[str, Profile]) -> set[str]:
     because the Cup profile (brewing) adds to Cup alone.
     """
     return {next(iter(p.amounts)) for p in profiles.values() if p.brewing and len(p.amounts) == 1}
+
+
+# ---- entry points for a worker thread ------------------------------------
+# The matching below is CPU heavy (dtw_gap compares every pair of curve points
+# with every example), so Home Assistant runs it in its executor. These
+# functions only read their arguments: pass a snapshot of the profiles.
+
+
+def snapshot_profiles(profiles: dict[str, Profile]) -> dict[str, Profile]:
+    """A copy of the profiles that later changes (a new example, a deleted profile) do not reach."""
+    return {name: replace(p, examples=list(p.examples), counters=dict(p.counters)) for name, p in profiles.items()}
+
+
+def classify(wave: Wave, profiles: dict[str, Profile], start_w: float, split: bool) -> list[Wave] | None:
+    """Match a finished wave (sets wave.profile) and, when nothing matched and split is True, try to split it."""
+    match(wave, profiles)
+    return split_match(wave, profiles, start_w) if split and not wave.profile else None
+
+
+def early_verdict(
+    curve: list[list[float]], profiles: dict[str, Profile], start_w: float
+) -> tuple[str | None, bool | None]:
+    """For a wave in progress: the only profile that still fits (or None), and whether only drinks fit."""
+    part = current_part(curve, profiles, start_w)
+    return sure_profile(part, profiles), drink_on_its_way(part, profiles)

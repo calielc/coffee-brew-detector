@@ -24,13 +24,36 @@ IDLE = 2.0
 CUP = ((20, 1300), (4, 2), (25, 1250))
 
 
+class Executor:
+    """Stands in for Home Assistant's executor: runs each job at once and records what ran."""
+
+    def __init__(self) -> None:
+        self.jobs: list[str] = []
+
+    async def __call__(self, target, *args):
+        self.jobs.append(target.__name__)
+        return target(*args)
+
+
+def run_now(_hass, coro, _name, eager_start=True):
+    """Stands in for entry.async_create_background_task: the fake executor never waits, so this finishes."""
+    try:
+        coro.send(None)
+    except StopIteration:
+        return
+    raise AssertionError("the background task waited")
+
+
 @pytest.fixture
 def engine() -> CoffeeEngine:
     entry = MagicMock()
     entry.data = {"power_entity": "sensor.coffee_power"}
     entry.options = {}
     entry.entry_id = "entry1"
-    e = CoffeeEngine(MagicMock(), entry)
+    entry.async_create_background_task = run_now
+    hass = MagicMock()
+    hass.async_add_executor_job = Executor()
+    e = CoffeeEngine(hass, entry)
     e._save = lambda: None
     return e
 
@@ -445,6 +468,41 @@ def test_recent_profile_goes_back_when_the_early_guess_does_not_hold(engine):
     feed(engine, curve((35, IDLE), start=t + 109))
     assert engine.last_wave.profile is None
     assert engine.current_profile == "Power up"  # back to what it showed before
+
+
+def test_matching_runs_in_the_executor(engine):
+    t = _with_cup(engine)
+    engine.hass.async_add_executor_job.jobs.clear()
+    t = feed(engine, curve((300, IDLE), start=t))
+    for ts, watts in curve(*CUP, start=t):
+        engine.sample(ts, watts)
+        tick(engine, ts)
+    feed(engine, curve((35, IDLE), start=t + 49))
+    jobs = engine.hass.async_add_executor_job.jobs
+    assert "early_verdict" in jobs  # the checks while the wave runs
+    assert jobs[-1] == "classify"  # the match at the end
+    assert engine.counts_total == {"Cup": 2}
+
+
+def test_an_early_check_still_running_is_not_started_twice(engine):
+    t = _with_cup(engine)
+    feed(engine, curve((300, IDLE), (5, 1300), start=t))
+    assert engine.detector.active
+    engine.hass.async_add_executor_job.jobs.clear()
+    engine._early_busy = True
+    engine._recognise_early()
+    assert engine.hass.async_add_executor_job.jobs == []
+
+
+async def test_a_late_early_check_for_an_old_wave_is_dropped(engine):
+    _with_cup(engine)
+    engine.current_profile = "Power up"
+    engine._apply_early = MagicMock()
+    stale = engine._wave_number
+    engine._wave_number += 1  # a new wave started while the check ran
+    await engine._async_recognise_early(stale, [[0.0, 1300.0], [1.0, 1300.0]], {}, 10.0)
+    engine._apply_early.assert_not_called()
+    assert engine._early_busy is False
 
 
 def _counted_wave(engine, name, brewing, counters=None, start=1e6):
