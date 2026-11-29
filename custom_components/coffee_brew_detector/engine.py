@@ -54,6 +54,7 @@ _LOGGER = logging.getLogger(__name__)
 DRINK_EVENT = f"{DOMAIN}_drink"
 RECORD_PROFILE_EVENT = f"{DOMAIN}_record_profile"
 
+EARLY_CHECK_S = 2.0  # check the wave in progress at most this often (the check runs in the executor)
 BREWING_IDLE_OFF_S = 5.0  # Brewing turns off after this long idle (dips inside a cup are 2-4 s)
 IDLE_CONFIRM_S = 5.0  # record_profile: idle must hold this long before waiting for the wave
 DEFAULT_TIMEOUT_S = 60.0  # record_profile: give up when no wave starts within this time
@@ -132,6 +133,7 @@ class CoffeeEngine:
         self._pending: deque[Wave] = deque()
         self._handling = False
         self._early_busy = False
+        self._early_at: float | None = None  # when the last early check started
         self._wave_number = 0  # goes up when a wave starts, so a late early check for an old wave is dropped
 
     # ---- listeners -------------------------------------------------------
@@ -240,7 +242,7 @@ class CoffeeEngine:
         if wave:
             self._wave_done(wave)
         else:
-            self._recognise_early()
+            self._recognise_early(now)
 
     @callback
     def sample(self, ts: float, watts: float) -> None:
@@ -259,15 +261,22 @@ class CoffeeEngine:
         if self.detector.active and not was_active:
             self._before_wave, self._early = self.current_profile, (None, 0)
             self._wave_number += 1
+            self._early_at = None  # check a new wave on the next tick
         if self.detector.active != was_active:
             self._notify()
 
     # ---- early recognition -----------------------------------------------
 
-    def _recognise_early(self) -> None:
-        """Name the wave in progress as soon as only one profile still fits it (the check runs in the executor)."""
+    def _recognise_early(self, now: float | None = None) -> None:
+        """Name the wave in progress as soon as only one profile still fits it.
+
+        The check runs in the executor, at most every EARLY_CHECK_S, and never twice at once.
+        """
         if not self.detector.active or self.learning or self._early_busy:
             return
+        if now is not None and self._early_at is not None and now - self._early_at < EARLY_CHECK_S:
+            return
+        self._early_at = now
         self._early_busy = True
         self.entry.async_create_background_task(
             self.hass,
