@@ -364,6 +364,17 @@ Python; the engine tests need the `homeassistant` package. CI runs the same chec
 [hassfest](https://developers.home-assistant.io/blog/2020/04/16/hassfest/) and the HACS
 validation on every push and pull request.
 
+### AI skill: fix a profile
+
+`.claude/skills/fix-profile` is a [Claude Code](https://claude.com/claude-code) skill for a
+wave that was missed or counted as the wrong profile: it lists the latest waves, shows why one
+did not match an example, builds the `import_profile` data that adds it as an example, and
+corrects the counters with `set_count`. Its script also runs on its own:
+
+```bash
+python .claude/skills/fix-profile/scripts/waves.py list --storage /config --last 15
+```
+
 ### Releases
 
 Every pull request is squash merged into `main`, and every merge makes a release with a
