@@ -42,7 +42,7 @@ from .const import (
 from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
 from .maintenance import TASKS
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 
 type CoffeeConfigEntry = ConfigEntry[CoffeeEngine]
 

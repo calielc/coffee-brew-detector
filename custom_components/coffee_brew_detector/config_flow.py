@@ -1,4 +1,7 @@
-"""Config flow: pick the power sensor; read a Shelly plug directly when possible."""
+"""Config flow: pick the power sensor; read a Shelly plug directly when possible.
+
+Options: record a new profile (a dialog for the record_profile fields), or change the readings.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +18,14 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
+from . import COUNTERS
 from .const import (
+    ATTR_BREWING,
+    ATTR_COUNTERS,
+    ATTR_MIN_POWER,
+    ATTR_PROFILE,
+    ATTR_SETTLE_TIME,
+    ATTR_TIMEOUT,
     CONF_PLUG_HOST,
     CONF_POLL_SECONDS,
     CONF_POWER_ENTITY,
@@ -23,7 +33,7 @@ from .const import (
     DEFAULT_POLL_SECONDS,
     DOMAIN,
 )
-from .engine import read_plug
+from .engine import DEFAULT_TIMEOUT_S, read_plug
 
 
 def detect_plug_host(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -110,8 +120,74 @@ class CoffeeBrewDetectorConfigFlow(ConfigFlow, domain=DOMAIN):
         return CoffeeBrewDetectorOptionsFlow()
 
 
+def _seconds(max_s: int) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=1, max=max_s, step=1, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="s"
+        )
+    )
+
+
+def _record_schema(profiles: list[str]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(ATTR_PROFILE): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=profiles, custom_value=True, sort=True, mode=selector.SelectSelectorMode.DROPDOWN
+                )
+            ),
+            vol.Required(ATTR_BREWING, default=False): selector.BooleanSelector(),
+            vol.Optional(ATTR_COUNTERS): selector.ObjectSelector(),
+            vol.Required(ATTR_TIMEOUT, default=int(DEFAULT_TIMEOUT_S)): _seconds(3600),
+            vol.Optional(ATTR_SETTLE_TIME): _seconds(3600),
+            vol.Optional(ATTR_MIN_POWER): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=5000, step=1, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="W"
+                )
+            ),
+        }
+    )
+
+
 class CoffeeBrewDetectorOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["record_profile", "readings"])
+
+    async def async_step_record_profile(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        engine = getattr(self.config_entry, "runtime_data", None)
+        if engine is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = str(user_input[ATTR_PROFILE]).strip()
+            counters = user_input.get(ATTR_COUNTERS) or None
+            if counters is not None:
+                try:
+                    counters = COUNTERS(counters)
+                except vol.Invalid:
+                    errors[ATTR_COUNTERS] = "invalid_counters"
+            if not name:
+                errors[ATTR_PROFILE] = "no_name"
+            if not engine.detecting:
+                errors["base"] = "paused"
+            if not errors:
+                settle = user_input.get(ATTR_SETTLE_TIME)
+                min_power = user_input.get(ATTR_MIN_POWER)
+                engine.record_profile(
+                    name,
+                    bool(user_input[ATTR_BREWING]),
+                    timeout_s=float(user_input[ATTR_TIMEOUT]),
+                    settle_s=None if settle is None else float(settle),
+                    min_power_w=None if min_power is None else float(min_power),
+                    counters=counters,
+                )
+                return self.async_abort(reason="recording", description_placeholders={"profile": name})
+        schema = _record_schema(list(engine.profiles))
+        if user_input is not None:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
+        return self.async_show_form(step_id="record_profile", data_schema=schema, errors=errors)
+
+    async def async_step_readings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         current = {**self.config_entry.data, **self.config_entry.options}
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -123,7 +199,7 @@ class CoffeeBrewDetectorOptionsFlow(OptionsFlow):
                     data={CONF_PLUG_HOST: host, CONF_POLL_SECONDS: float(user_input[CONF_POLL_SECONDS])}
                 )
         return self.async_show_form(
-            step_id="init",
+            step_id="readings",
             data_schema=_poll_schema(current.get(CONF_PLUG_HOST), current.get(CONF_POLL_SECONDS, DEFAULT_POLL_SECONDS)),
             errors=errors,
         )

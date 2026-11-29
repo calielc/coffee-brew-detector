@@ -120,7 +120,7 @@ Or set it up by hand:
    sensor's own updates instead.
 4. Set **Read every** (default 0.5 s).
 
-You can change the plug address and the reading interval later with **Configure**.
+You can change the plug address and the reading interval later with **Configure → Fast readings**.
 Add one entry per coffee maker.
 
 ## Learning profiles
@@ -128,8 +128,10 @@ Add one entry per coffee maker.
 A profile is one thing the machine does: a power-up, a rinse, a cup, an espresso. Learn
 each one like this:
 
-1. With the machine idle, call **Record profile** (`coffee_brew_detector.record_profile`)
-   with:
+1. With the machine idle, open **Settings → Devices & services → Coffee Brew Detector**,
+   press **Configure** on the coffee maker and pick **Record a profile**. The dialog has the
+   same fields as the **Record profile** action (`coffee_brew_detector.record_profile`),
+   which scripts and automations can call instead. Fill in at least:
    - `profile`: a name, for example `Espresso`;
    - `brewing`: `true` if it makes a drink (it turns the **Brewing** sensor on and fires the drink event), else `false`.
 2. Do the action on the coffee maker within a minute.
@@ -317,6 +319,8 @@ Each coffee maker is one device with these entities:
 | **Filter / Descale overdue** | Binary sensor | On from the due day. |
 | **Filter / Descale interval** | Number | Days between, defaults 60 and 90. |
 | **Filter / Descale mark done** | Button | Done today. |
+| **Detection** | Switch | Off pauses detection (for example while descaling); on resumes it. The same as `stop_detection` and `start_detection`. It is on again after a restart. |
+| **Cancel recording** | Button | Stops a running profile recording without saving. Available only while one runs. |
 | **&lt;Counter name&gt;** | Sensor | One per counter, whatever profiles add to it (Espresso for Espresso and Double espresso). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
 
 ## Actions
@@ -391,7 +395,7 @@ input sensor and set the meter cycle to **Daily**.
 - **The Status sensor says `entity` as reading source.** The plug did not answer 10
   times in a row, so the integration fell back to the power sensor. It switches back
   by itself when the plug answers again.
-- **Descaling or cleaning.** Use `stop_detection` before and `start_detection` after, so
+- **Descaling or cleaning.** Turn the **Detection** switch off before and on after, so
   those waves are not counted, then press **Descale mark done**.
 
 ## Development

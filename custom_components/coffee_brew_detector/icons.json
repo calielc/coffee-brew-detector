@@ -52,6 +52,9 @@
       },
       "descale_mark_done": {
         "default": "mdi:check-circle-outline"
+      },
+      "cancel_recording": {
+        "default": "mdi:close-circle-outline"
       }
     },
     "number": {
@@ -60,6 +63,14 @@
       },
       "descale_interval": {
         "default": "mdi:calendar-range"
+      }
+    },
+    "switch": {
+      "detection": {
+        "default": "mdi:pause-circle-outline",
+        "state": {
+          "on": "mdi:play-circle-outline"
+        }
       }
     }
   },

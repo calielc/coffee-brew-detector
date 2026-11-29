@@ -28,6 +28,33 @@
   "options": {
     "step": {
       "init": {
+        "title": "Coffee maker",
+        "menu_options": {
+          "record_profile": "Record a profile",
+          "readings": "Fast readings"
+        }
+      },
+      "record_profile": {
+        "title": "Record a profile",
+        "description": "Submit while the machine is idle, then do the action. The recording waits for idle, records the wave and saves it once the machine is idle again. Follow it on the Status sensor; press Cancel recording to stop it.",
+        "data": {
+          "profile": "Profile",
+          "brewing": "Brewing",
+          "counters": "Counters",
+          "timeout": "Timeout",
+          "settle_time": "Settle time",
+          "min_power": "Minimum power"
+        },
+        "data_description": {
+          "profile": "Pick a profile to add another example, or type a new name.",
+          "brewing": "The action makes a drink: it turns the Brewing sensor on and fires the drink event.",
+          "counters": "What one wave adds, per counter, one per line, for example Espresso: 2, or Power up: 1 and Cup: 1. Leave empty for the profile's own counter, +1.",
+          "timeout": "How long to wait for the action once the machine is idle. Default 60 s.",
+          "settle_time": "How long the machine must be idle after the action before the wave is saved. Default 30 s, or longer when a profile has long pauses. Saved with the profile.",
+          "min_power": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
+        }
+      },
+      "readings": {
         "title": "Fast readings",
         "data": {
           "plug_host": "Plug address (Shelly)",
@@ -36,7 +63,14 @@
       }
     },
     "error": {
-      "cannot_connect": "The plug did not answer at this address."
+      "cannot_connect": "The plug did not answer at this address.",
+      "paused": "Detection is off. Turn on the Detection switch first.",
+      "invalid_counters": "Give each counter a whole number from 1 to 10, for example Cup: 1.",
+      "no_name": "Give the profile a name."
+    },
+    "abort": {
+      "recording": "Recording {profile}. Do the action now; the Status sensor shows Recording until it is saved.",
+      "not_loaded": "The coffee maker is not loaded. Reload the integration and try again."
     }
   },
   "entity": {
@@ -83,6 +117,9 @@
       },
       "descale_mark_done": {
         "name": "Descale mark done"
+      },
+      "cancel_recording": {
+        "name": "Cancel recording"
       }
     },
     "number": {
@@ -91,6 +128,11 @@
       },
       "descale_interval": {
         "name": "Descale interval"
+      }
+    },
+    "switch": {
+      "detection": {
+        "name": "Detection"
       }
     }
   },
