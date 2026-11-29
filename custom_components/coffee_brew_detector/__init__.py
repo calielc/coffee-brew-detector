@@ -12,9 +12,11 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
+    ATTR_BREWING,
     ATTR_CONFIG_ENTRY,
     ATTR_COUNT,
     ATTR_COUNTER,
+    ATTR_COUNTERS,
     ATTR_DATE,
     ATTR_DRINK,
     ATTR_KEEP_COUNTER,
@@ -35,6 +37,7 @@ from .const import (
     SERVICE_SET_COUNT,
     SERVICE_START_DETECTION,
     SERVICE_STOP_DETECTION,
+    SERVICE_UPDATE_PROFILE,
 )
 from .engine import DEFAULT_TIMEOUT_S, CoffeeEngine
 from .maintenance import TASKS
@@ -50,17 +53,51 @@ ENTRY = {vol.Optional(ATTR_CONFIG_ENTRY): cv.string}
 
 ENTRY_SCHEMA = vol.Schema(ENTRY)
 SECONDS = vol.All(vol.Coerce(float), vol.Range(min=1, max=3600))
-RECORD_PROFILE_SCHEMA = vol.Schema(
-    {
-        vol.Required(ATTR_PROFILE): PROFILE_NAME,
-        vol.Required(ATTR_DRINK): cv.boolean,
-        vol.Optional(ATTR_TIMEOUT, default=DEFAULT_TIMEOUT_S): SECONDS,
-        vol.Optional(ATTR_SETTLE_TIME): SECONDS,
-        vol.Optional(ATTR_MIN_POWER): vol.All(vol.Coerce(float), vol.Range(min=0, max=5000)),
-        vol.Optional(ATTR_COUNTER): PROFILE_NAME,
-        vol.Optional(ATTR_COUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
-        **ENTRY,
-    }
+COUNTERS = vol.All(vol.Schema({PROFILE_NAME: vol.All(vol.Coerce(int), vol.Range(min=1, max=10))}), vol.Length(min=1))
+MIN_POWER = vol.All(vol.Coerce(float), vol.Range(min=0, max=5000))
+
+
+def _brewing_and_counters(data: dict) -> dict:
+    """Accept the old field names: drink for brewing, counter + count for counters."""
+    data = dict(data)
+    if ATTR_DRINK in data:
+        data.setdefault(ATTR_BREWING, data.pop(ATTR_DRINK))
+    counter, count = data.pop(ATTR_COUNTER, None), data.pop(ATTR_COUNT, None)
+    if (counter or count) and ATTR_COUNTERS not in data:
+        data[ATTR_COUNTERS] = {counter or data[ATTR_PROFILE]: count or 1}
+    return data
+
+
+RECORD_PROFILE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_PROFILE): PROFILE_NAME,
+            vol.Exclusive(ATTR_BREWING, "brewing"): cv.boolean,
+            vol.Exclusive(ATTR_DRINK, "brewing"): cv.boolean,  # old name of brewing
+            vol.Optional(ATTR_TIMEOUT, default=DEFAULT_TIMEOUT_S): SECONDS,
+            vol.Optional(ATTR_SETTLE_TIME): SECONDS,
+            vol.Optional(ATTR_MIN_POWER): MIN_POWER,
+            vol.Exclusive(ATTR_COUNTERS, "counters"): COUNTERS,
+            vol.Exclusive(ATTR_COUNTER, "counters"): PROFILE_NAME,  # old: one counter...
+            vol.Optional(ATTR_COUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),  # ...and its amount
+            **ENTRY,
+        }
+    ),
+    _brewing_and_counters,
+    vol.Schema({vol.Required(ATTR_BREWING): cv.boolean}, extra=vol.ALLOW_EXTRA),
+)
+UPDATE_PROFILE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_PROFILE): PROFILE_NAME,
+            vol.Optional(ATTR_BREWING): cv.boolean,
+            vol.Optional(ATTR_COUNTERS): COUNTERS,
+            vol.Optional(ATTR_SETTLE_TIME): SECONDS,
+            vol.Optional(ATTR_MIN_POWER): MIN_POWER,
+            **ENTRY,
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_BREWING, ATTR_COUNTERS, ATTR_SETTLE_TIME, ATTR_MIN_POWER),
 )
 MARK_DONE_SCHEMA = vol.Schema({vol.Required(ATTR_TASK): vol.In(list(TASKS)), vol.Optional(ATTR_DATE): cv.date, **ENTRY})
 EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_PROFILE): PROFILE_NAME, **ENTRY})
@@ -102,13 +139,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("Detection is paused; call start_detection first")
         engine.record_profile(
             call.data[ATTR_PROFILE],
-            call.data[ATTR_DRINK],
+            call.data[ATTR_BREWING],
             timeout_s=call.data[ATTR_TIMEOUT],
             settle_s=call.data.get(ATTR_SETTLE_TIME),
             min_power_w=call.data.get(ATTR_MIN_POWER),
-            counter=call.data.get(ATTR_COUNTER),
-            count=call.data.get(ATTR_COUNT),
+            counters=call.data.get(ATTR_COUNTERS),
         )
+
+    async def update_profile(call: ServiceCall) -> ServiceResponse:
+        result = _engine(hass, call).update_profile(
+            call.data[ATTR_PROFILE],
+            brewing=call.data.get(ATTR_BREWING),
+            counters=call.data.get(ATTR_COUNTERS),
+            min_power_w=call.data.get(ATTR_MIN_POWER),
+            settle_s=call.data.get(ATTR_SETTLE_TIME),
+        )
+        if result is None:
+            raise ServiceValidationError(f"No profile named {call.data[ATTR_PROFILE]}")
+        return result
 
     async def cancel_record_profile(call: ServiceCall) -> None:
         if not _engine(hass, call).cancel_record_profile():
@@ -155,6 +203,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     register(DOMAIN, SERVICE_CANCEL_RECORD_PROFILE, cancel_record_profile, schema=ENTRY_SCHEMA)
     register(DOMAIN, SERVICE_SET_COUNT, set_count, schema=SET_COUNT_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     register(DOMAIN, SERVICE_DELETE_PROFILE, delete_profile, schema=DELETE_SCHEMA)
+    register(
+        DOMAIN,
+        SERVICE_UPDATE_PROFILE,
+        update_profile,
+        schema=UPDATE_PROFILE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     register(
         DOMAIN, SERVICE_EXPORT_PROFILE, export_profile, schema=EXPORT_SCHEMA, supports_response=SupportsResponse.ONLY
     )

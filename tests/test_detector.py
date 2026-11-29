@@ -22,12 +22,14 @@ from detector import (
     curve_distance,
     cut,
     distance,
+    drink_counters,
     drink_on_its_way,
     dtw_gap,
     export_profile,
     idle_gaps,
     import_profile_data,
     match,
+    profile_from_stored,
     quiet_seconds,
     resample,
     split_match,
@@ -70,7 +72,7 @@ def test_valley_longer_than_quiet_time_splits_the_wave():
 
 
 def test_learned_quiet_time_keeps_a_long_valley_together():
-    profile = Profile("Long pause", drink=False, examples=[{"peak_w": 1200, "longest_valley_s": 45}])
+    profile = Profile("Long pause", brewing=False, examples=[{"peak_w": 1200, "longest_valley_s": 45}])
     detector = WaveDetector(quiet_s=quiet_seconds({"Long pause": profile}))
     waves = run(curve((10, IDLE), (10, 1200), (45, IDLE), (10, 1200), (80, IDLE)), detector)
     assert len(waves) == 1
@@ -119,9 +121,9 @@ def test_distance_skips_features_an_old_example_lacks():
     assert distance(new, old) == 0
 
 
-def _profile(name, samples, drink=False):
+def _profile(name, samples, brewing=False):
     (wave,) = run([*samples, *curve((40, IDLE), start=samples[-1][0] + 0.5)])
-    return Profile(name, drink, [wave.features])
+    return Profile(name, brewing, [wave.features])
 
 
 def test_match_finds_the_recorded_profile():
@@ -292,7 +294,7 @@ def _profiles(double=False):
     }
     if double:
         found["Double cup"] = Profile(
-            "Double cup", True, [{"peak_w": 1358.0, "curve": _double(REAL["cup_morning"])}], counter="Cup", count=2
+            "Double cup", True, [{"peak_w": 1358.0, "curve": _double(REAL["cup_morning"])}], counters={"Cup": 2}
         )
     return found
 
@@ -331,7 +333,7 @@ def test_a_double_is_named_once_longer_than_any_cup():
 
 
 def test_export_import_keeps_counter_and_count():
-    p = Profile("Double cup", True, [{"peak_w": 1300.0}], counter="Cup", count=2)
+    p = Profile("Double cup", True, [{"peak_w": 1300.0}], counters={"Cup": 2})
     assert import_profile_data(export_profile(p)) == p
 
 
@@ -386,7 +388,7 @@ def _all_profiles():
         "Rinsing off": Profile("Rinsing off", False, [{"peak_w": 48.0, "curve": REAL["rinse_morning"]}]),
         "Espresso": Profile("Espresso", True, [{"peak_w": 1309.0, "curve": REAL["espresso"]}]),
         "Double espresso": Profile(
-            "Double espresso", True, [{"peak_w": 1297.0, "curve": REAL["double_espresso"]}], counter="Espresso", count=2
+            "Double espresso", True, [{"peak_w": 1297.0, "curve": REAL["double_espresso"]}], counters={"Espresso": 2}
         ),
     }
 
@@ -435,3 +437,50 @@ def test_a_cup_after_a_power_up_is_never_guessed_as_a_double_espresso():
 def test_the_power_ups_own_pause_does_not_cut_it():
     c, profiles = REAL["power_up_warm"], _all_profiles()
     assert current_part(c, profiles, START_W) == c
+
+
+# ---- brewing and counters --------------------------------------------------------
+
+
+def test_stored_profiles_from_older_versions_are_converted():
+    old = {"drink": True, "examples": [], "counter": "Espresso", "count": 2}
+    p = profile_from_stored("Double espresso", old)
+    assert (p.brewing, p.counters, p.amounts) == (True, {"Espresso": 2}, {"Espresso": 2})
+    plain = profile_from_stored("Cup", {"drink": True, "examples": []})
+    assert (plain.counters, plain.amounts) == ({}, {"Cup": 1})
+
+
+def test_export_import_with_several_counters():
+    p = Profile("Power up + cup", True, [{"peak_w": 1800.0}], counters={"Power up": 1, "Cup": 1})
+    data = export_profile(p)
+    assert data["version"] == 2 and data["counters"] == {"Power up": 1, "Cup": 1} and data["brewing"] is True
+    assert import_profile_data(data) == p
+
+
+def test_a_version_1_file_still_imports():
+    old = {"format": EXPORT_FORMAT, "version": 1, "name": "Double espresso", "drink": True}
+    old |= {"counter": "Espresso", "count": 2, "examples": [{"peak_w": 1300}]}
+    p = import_profile_data(old)
+    assert (p.brewing, p.amounts) == (True, {"Espresso": 2})
+
+
+@pytest.mark.parametrize("bad", [{}, {"Cup": 0}, {"Cup": 1.5}, {"Cup": True}, {" ": 1}, ["Cup"]])
+def test_import_rejects_bad_counters(bad):
+    data = {"format": EXPORT_FORMAT, "version": 2, "name": "x", "brewing": True, "examples": [{"peak_w": 1}]}
+    with pytest.raises(ValueError, match="counter"):
+        import_profile_data(data | {"counters": bad})
+
+
+def test_drink_counters_are_the_ones_a_brewing_profile_adds_to_alone():
+    profiles = {
+        "Power up": Profile("Power up", False),
+        "Cup": Profile("Cup", True),
+        "Power up + cup": Profile("Power up + cup", True, counters={"Power up": 1, "Cup": 1}),
+        "Double espresso": Profile("Double espresso", True, counters={"Espresso": 2}),
+    }
+    assert drink_counters(profiles) == {"Cup", "Espresso"}
+
+
+def test_profiles_stored_by_this_version_load_back():
+    for p in (Profile("Cup", True), Profile("Power up + cup", True, counters={"Power up": 1, "Cup": 1})):
+        assert profile_from_stored(p.name, p.as_dict()) == p

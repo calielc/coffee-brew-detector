@@ -5,7 +5,7 @@ record_profile:
       example: Espresso
       selector:
         text:
-    drink:
+    brewing:
       required: true
       example: true
       selector:
@@ -35,17 +35,10 @@ record_profile:
           step: 0.1
           unit_of_measurement: W
           mode: box
-    counter:
-      example: Cup
+    counters:
+      example: '{"Espresso": 2}'
       selector:
-        text:
-    count:
-      default: 1
-      selector:
-        number:
-          min: 1
-          max: 10
-          mode: box
+        object:
     config_entry_id:
       selector:
         config_entry:
@@ -146,6 +139,39 @@ mark_done:
       example: "2026-10-02"
       selector:
         date:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+update_profile:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    brewing:
+      selector:
+        boolean:
+    counters:
+      example: '{"Cup": 1, "Coffee": 1}'
+      selector:
+        object:
+    settle_time:
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    min_power:
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
     config_entry_id:
       selector:
         config_entry:

@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import CoffeeConfigEntry
+from .detector import drink_counters
 from .engine import CoffeeEngine
 from .entity import CoffeeEntity
 from .maintenance import TASKS
@@ -91,9 +92,9 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
         attrs: dict = {
             "profiles": {
                 n: {
-                    "drinkable": p.drink,
-                    "counter": p.counter_name,
-                    "count": p.count,
+                    "brewing": p.brewing,
+                    "drinkable": p.brewing,  # old name of brewing
+                    "counters": p.amounts,
                     "examples": len(p.examples),
                     "examples_with_curve": sum(1 for ex in p.examples if ex.get("curve")),
                     "min_peak_w": p.min_peak_w,
@@ -126,7 +127,7 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
         self.counter = name
 
     def _profiles(self) -> list:
-        return [p for p in self.engine.profiles.values() if p.counter_name == self.counter]
+        return [p for p in self.engine.profiles.values() if self.counter in p.amounts]
 
     @property
     def available(self) -> bool:
@@ -134,7 +135,7 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
 
     @property
     def icon(self) -> str:
-        return "mdi:coffee" if any(p.drink for p in self._profiles()) else "mdi:counter"
+        return "mdi:coffee" if self.counter in drink_counters(self.engine.profiles) else "mdi:counter"
 
     @property
     def native_value(self) -> int:
@@ -144,8 +145,8 @@ class ProfileCounter(CoffeeEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         profiles = self._profiles()
         return {
-            "drinkable": any(p.drink for p in profiles),
-            "profiles": {p.name: p.count for p in profiles},
+            "drinkable": self.counter in drink_counters(self.engine.profiles),
+            "profiles": {p.name: p.amounts[self.counter] for p in profiles},
         }
 
 
