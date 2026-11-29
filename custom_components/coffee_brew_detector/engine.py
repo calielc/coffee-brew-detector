@@ -35,6 +35,7 @@ from .detector import (
     Profile,
     Wave,
     WaveDetector,
+    drink_on_its_way,
     export_profile,
     import_profile_data,
     is_drink,
@@ -109,6 +110,8 @@ class CoffeeEngine:
         self.current_profile: str | None = None  # last recognised profile, shown by the Profile sensor
         self._early: tuple[str | None, int] = (None, 0)  # candidate for the wave in progress, streak
         self._before_wave: str | None = None  # current_profile when the wave in progress started
+        self.brewing = False  # a drink is on its way (the wave in progress can only be a drink)
+        self._brewing_streak = 0
         self.learning: Learning | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
@@ -260,12 +263,25 @@ class CoffeeEngine:
         """Name the wave in progress as soon as only one profile still fits it."""
         if not self.detector.active or self.learning:
             return
-        name = sure_profile(self.detector.curve_so_far(), self.profiles)
+        curve = self.detector.curve_so_far()
+        name = sure_profile(curve, self.profiles)
         previous, streak = self._early
         streak = streak + 1 if name and name == previous else (1 if name else 0)
         self._early = (name, streak)
         if name and streak >= SURE_STREAK and self.current_profile != name:
             self.current_profile = name
+            self._notify()
+        self._update_brewing(drink_on_its_way(curve, self.profiles))
+
+    def _update_brewing(self, verdict: bool | None) -> None:
+        """Brewing turns on after SURE_STREAK checks that only drinks fit, off when a non-drink fits."""
+        if verdict is True:
+            self._brewing_streak += 1
+        elif verdict is False:
+            self._brewing_streak = 0
+        brewing = False if verdict is False else (self.brewing or self._brewing_streak >= SURE_STREAK)
+        if brewing != self.brewing:
+            self.brewing = brewing
             self._notify()
 
     # ---- record_profile --------------------------------------------------
@@ -379,6 +395,7 @@ class CoffeeEngine:
         elif self._early[1] >= SURE_STREAK:
             self.current_profile = self._before_wave  # the early guess did not hold
         self._early = (None, 0)
+        self.brewing, self._brewing_streak = False, 0  # the drink (if any) is done
         self.last_wave = wave
         self._log(wave)
         self._save()

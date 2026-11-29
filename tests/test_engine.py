@@ -357,3 +357,32 @@ def test_tasks_are_independent(engine):
 def test_drinks_do_not_change_maintenance(engine):
     _with_cup(engine)
     assert all(t.last_done is None for t in engine.tasks.values())
+
+
+def test_brewing_is_on_during_a_drink_and_off_after(engine):
+    from custom_components.coffee_brew_detector.binary_sensor import BrewingSensor
+
+    sensor = BrewingSensor(engine, "brewing")
+    t = _with_cup(engine)  # learns a Cup profile; recording never turns brewing on
+    assert not sensor.is_on
+    t = feed(engine, curve((300, IDLE), start=t))
+    seen_on = False
+    for ts, watts in curve(*CUP, start=t):
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        seen_on = seen_on or sensor.is_on
+    assert seen_on
+    feed(engine, curve((35, IDLE), start=t + 49))
+    assert not sensor.is_on
+
+
+def test_brewing_stays_off_for_a_non_drink(engine):
+    engine.record_profile("Power up", drink=False)
+    t = feed(engine, curve((6, IDLE)))
+    t = feed(engine, curve((15, 1800), start=t))
+    t = feed(engine, curve((35, IDLE), start=t))
+    t = feed(engine, curve((300, IDLE), start=t))
+    for ts, watts in curve((15, 1800), start=t):
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        assert not engine.brewing

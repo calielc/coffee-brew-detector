@@ -67,6 +67,9 @@
       }
     },
     "binary_sensor": {
+      "brewing": {
+        "name": "Brewing"
+      },
       "filter_overdue": {
         "name": "Filter overdue"
       },

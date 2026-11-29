@@ -343,6 +343,26 @@ def sure_profile(curve: list[list[float]], profiles: dict[str, Profile]) -> str 
     return name if active_seconds(curve) >= SURE_MIN_FRACTION * shortest else None
 
 
+def drink_on_its_way(curve: list[list[float]], profiles: dict[str, Profile]) -> bool | None:
+    """Whether a wave in progress is a drink, before it is known which one.
+
+    True once every profile it can still be is drinkable and enough of it has run
+    (a cup that may still become a double cup is a drink either way). False as soon
+    as a non-drink profile (power-up, rinse) can still be it. None while nothing fits
+    yet or too little has run.
+    """
+    found = partial_candidates(curve, profiles)
+    if not found:
+        return None
+    if not all(profiles[name].drink for name in found):
+        return False
+    shortest = min(
+        (active_seconds(ex["curve"]) for name in found for ex in profiles[name].examples if ex.get("curve")),
+        default=0.0,
+    )
+    return True if active_seconds(curve) >= SURE_MIN_FRACTION * shortest else None
+
+
 def match(wave: Wave, profiles: dict[str, Profile]) -> None:
     """Set wave.profile/distance from the nearest example (None if none is close).
 
