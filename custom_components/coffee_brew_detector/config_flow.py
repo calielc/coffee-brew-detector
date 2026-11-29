@@ -128,7 +128,59 @@ def _seconds(max_s: int) -> selector.NumberSelector:
     )
 
 
-def _record_schema(profiles: list[str]) -> vol.Schema:
+def _counters_selector(counters: list[str]) -> selector.ObjectSelector:
+    """A list of rows, each a counter (pick one or type a new name) and how much one wave adds to it."""
+    return selector.ObjectSelector(
+        selector.ObjectSelectorConfig(
+            multiple=True,
+            label_field="counter",
+            description_field="amount",
+            fields={
+                "counter": {
+                    "label": "Counter",
+                    "required": True,
+                    "selector": selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=counters, custom_value=True, sort=True, mode=selector.SelectSelectorMode.DROPDOWN
+                        )
+                    ),
+                },
+                "amount": {
+                    "label": "Amount",
+                    "required": True,
+                    "default": 1,
+                    "selector": selector.NumberSelector(
+                        selector.NumberSelectorConfig(min=1, max=10, step=1, mode=selector.NumberSelectorMode.BOX)
+                    ),
+                },
+            },
+        )
+    )
+
+
+def counters_from_rows(rows: list[dict[str, Any]] | None) -> dict[str, int] | None:
+    """The rows of the Counters field as {counter: amount}; None when there are none.
+
+    Raises ValueError for a row without a counter, a counter given twice, or an amount outside 1-10.
+    """
+    if not rows:
+        return None
+    counters: dict[str, int] = {}
+    for row in rows:
+        name = str(row.get("counter") or "").strip()
+        if not name or name in counters:
+            raise ValueError("empty or repeated counter")
+        amount = row.get("amount", 1)
+        if isinstance(amount, bool) or float(amount) != int(float(amount)):
+            raise ValueError("amount is not a whole number")
+        counters[name] = int(float(amount))
+    try:
+        return COUNTERS(counters)
+    except vol.Invalid as err:
+        raise ValueError(str(err)) from err
+
+
+def _record_schema(profiles: list[str], counters: list[str]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(ATTR_PROFILE): selector.SelectSelector(
@@ -137,7 +189,7 @@ def _record_schema(profiles: list[str]) -> vol.Schema:
                 )
             ),
             vol.Required(ATTR_BREWING, default=False): selector.BooleanSelector(),
-            vol.Optional(ATTR_COUNTERS): selector.ObjectSelector(),
+            vol.Optional(ATTR_COUNTERS): _counters_selector(counters),
             vol.Required(ATTR_TIMEOUT, default=int(DEFAULT_TIMEOUT_S)): _seconds(3600),
             vol.Optional(ATTR_SETTLE_TIME): _seconds(3600),
             vol.Optional(ATTR_MIN_POWER): selector.NumberSelector(
@@ -160,12 +212,11 @@ class CoffeeBrewDetectorOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             name = str(user_input[ATTR_PROFILE]).strip()
-            counters = user_input.get(ATTR_COUNTERS) or None
-            if counters is not None:
-                try:
-                    counters = COUNTERS(counters)
-                except vol.Invalid:
-                    errors[ATTR_COUNTERS] = "invalid_counters"
+            counters = None
+            try:
+                counters = counters_from_rows(user_input.get(ATTR_COUNTERS))
+            except (TypeError, ValueError):
+                errors[ATTR_COUNTERS] = "invalid_counters"
             if not name:
                 errors[ATTR_PROFILE] = "no_name"
             if not engine.detecting:
@@ -182,7 +233,7 @@ class CoffeeBrewDetectorOptionsFlow(OptionsFlow):
                     counters=counters,
                 )
                 return self.async_abort(reason="recording", description_placeholders={"profile": name})
-        schema = _record_schema(list(engine.profiles))
+        schema = _record_schema(list(engine.profiles), sorted(engine.counter_names()))
         if user_input is not None:
             schema = self.add_suggested_values_to_schema(schema, user_input)
         return self.async_show_form(step_id="record_profile", data_schema=schema, errors=errors)

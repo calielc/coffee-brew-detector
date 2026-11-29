@@ -48,7 +48,7 @@
         "data_description": {
           "profile": "Pick a profile to add another example, or type a new name.",
           "brewing": "The action makes a drink: it turns the Brewing sensor on and fires the drink event.",
-          "counters": "What one wave adds, per counter, one per line, for example Espresso: 2, or Power up: 1 and Cup: 1. Leave empty for the profile's own counter, +1.",
+          "counters": "Add a row per counter one wave adds to: pick a counter or type a new name, and set the amount. For example Espresso 2 for a double espresso, or Power up 1 and Cup 1. Leave empty for the profile's own counter, +1.",
           "timeout": "How long to wait for the action once the machine is idle. Default 60 s.",
           "settle_time": "How long the machine must be idle after the action before the wave is saved. Default 30 s, or longer when a profile has long pauses. Saved with the profile.",
           "min_power": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
@@ -65,7 +65,7 @@
     "error": {
       "cannot_connect": "The plug did not answer at this address.",
       "paused": "Detection is off. Turn on the Detection switch first.",
-      "invalid_counters": "Give each counter a whole number from 1 to 10, for example Cup: 1.",
+      "invalid_counters": "Give each counter once, with a whole number from 1 to 10.",
       "no_name": "Give the profile a name."
     },
     "abort": {

@@ -11,7 +11,7 @@ pytest.importorskip("homeassistant")
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.coffee_brew_detector.button import CancelRecordingButton
-from custom_components.coffee_brew_detector.config_flow import CoffeeBrewDetectorOptionsFlow
+from custom_components.coffee_brew_detector.config_flow import CoffeeBrewDetectorOptionsFlow, counters_from_rows
 from custom_components.coffee_brew_detector.engine import CoffeeEngine
 from custom_components.coffee_brew_detector.switch import DetectionSwitch
 
@@ -66,7 +66,12 @@ async def test_record_dialog_starts_a_recording(flow, engine):
     form = await flow.async_step_record_profile()
     assert form["type"] is FlowResultType.FORM
     result = await flow.async_step_record_profile(
-        {"profile": " Power up + cup ", "brewing": True, "counters": {"Power up": 1, "Cup": 1}, "timeout": 90}
+        {
+            "profile": " Power up + cup ",
+            "brewing": True,
+            "counters": [{"counter": "Power up", "amount": 1}, {"counter": " Cup ", "amount": 1.0}],
+            "timeout": 90,
+        }
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "recording"
@@ -83,8 +88,43 @@ async def test_record_dialog_starts_a_recording(flow, engine):
 async def test_record_dialog_rejects_bad_counters_and_paused_detection(flow, engine):
     engine.set_detecting(False)
     result = await flow.async_step_record_profile(
-        {"profile": "Cup", "brewing": True, "counters": {"Cup": 0}, "timeout": 60}
+        {"profile": "Cup", "brewing": True, "counters": [{"counter": "Cup", "amount": 0}], "timeout": 60}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"counters": "invalid_counters", "base": "paused"}
     assert engine.learning is None
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        (None, None),
+        ([], None),
+        ([{"counter": "Espresso", "amount": 2}], {"Espresso": 2}),
+        ([{"counter": "Cup"}], {"Cup": 1}),
+    ],
+)
+def test_counter_rows_become_a_map(rows, expected):
+    assert counters_from_rows(rows) == expected
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [{"counter": "Cup", "amount": 1}, {"counter": "Cup", "amount": 2}],
+        [{"counter": " ", "amount": 1}],
+        [{"counter": "Cup", "amount": 1.5}],
+        [{"counter": "Cup", "amount": 11}],
+    ],
+)
+def test_bad_counter_rows_are_refused(rows):
+    with pytest.raises(ValueError):
+        counters_from_rows(rows)
+
+
+async def test_the_counter_rows_offer_the_existing_counters(flow, engine):
+    engine.counts_total = {"Cup": 4, "Espresso": 3}
+    form = await flow.async_step_record_profile()
+    field = next(v for k, v in form["data_schema"].schema.items() if k == "counters")
+    options = field.config["fields"]["counter"]["selector"].config["options"]
+    assert options == ["Cup", "Espresso"]
