@@ -409,3 +409,39 @@ def test_brewing_goes_off_soon_after_the_machine_is_idle(engine):
         if off_at is None and not engine.brewing:
             off_at = ts - t
     assert off_at is not None and off_at <= BREWING_IDLE_OFF_S + 1  # well before the 30 s that end the wave
+
+
+def _real_profiles():
+    import test_detector
+
+    return test_detector._all_profiles(), test_detector.REAL
+
+
+def test_a_merged_power_up_and_cup_count_one_each(engine):
+    profiles, real = _real_profiles()
+    engine.profiles = profiles
+    engine._retune()
+    start = 1_000_000.0
+    t = feed(engine, curve((10, IDLE), start=start))
+    for sec, watts in real["power_up_then_cup"]:
+        engine.sample(t + sec, watts)
+    feed(engine, curve((35, IDLE), start=t + 131))
+    assert engine.counts_total == {"Power up": 1, "Cup": 1}
+    assert engine.current_profile == "Cup"
+    assert [w["profile"] for w in engine.waves[-2:]] == ["Power up", "Cup"]
+    assert [e["profile"] for e in events(engine, DRINK_EVENT)] == ["Cup"]
+
+
+def test_recent_profile_goes_back_when_the_early_guess_does_not_hold(engine):
+    t = _with_cup(engine)
+    engine.current_profile = "Power up"
+    t = feed(engine, curve((300, IDLE), start=t))
+    named = False
+    for ts, watts in curve(*CUP, (60, 1250), start=t):  # starts like a cup, then brews far too long
+        engine.sample(ts, watts)
+        tick(engine, ts)
+        named = named or engine.current_profile == "Cup"
+    assert named  # it was guessed as a cup on the way
+    feed(engine, curve((35, IDLE), start=t + 109))
+    assert engine.last_wave.profile is None
+    assert engine.current_profile == "Power up"  # back to what it showed before
