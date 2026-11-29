@@ -26,6 +26,7 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # The repository is not in the home-assistant/brands list. HACS reads the licence of the default branch,
-          # so a pull request cannot change that result: pull requests skip it, main and the weekly run check it.
-          ignore: ${{ github.event_name == 'pull_request' && 'brands license' || 'brands' }}
+          # The brand check passes on the icons in custom_components/<domain>/brand. HACS reads the licence of the
+          # default branch, so a pull request cannot change that result: pull requests skip it, main and the weekly
+          # run check everything. The HACS default list needs a green run on main without any ignore.
+          ignore: ${{ github.event_name == 'pull_request' && 'license' || '' }}
