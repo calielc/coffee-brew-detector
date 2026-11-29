@@ -36,11 +36,13 @@ from .detector import (
     Wave,
     WaveDetector,
     current_part,
+    drink_counters,
     drink_on_its_way,
     export_profile,
     import_profile_data,
     is_drink,
     match,
+    profile_from_stored,
     quiet_seconds,
     split_match,
     start_threshold,
@@ -81,12 +83,11 @@ class Learning:
     """A record_profile run in progress."""
 
     profile: str
-    drink: bool
+    brewing: bool
     timeout_s: float = DEFAULT_TIMEOUT_S
     settle_s: float | None = None  # None = the detector's learned quiet time
     min_power_w: float | None = None  # None = no minimum while learning
-    counter: str | None = None  # None = keep the profile's counter (its own for a new profile)
-    count: int | None = None  # None = keep the profile's amount (1 for a new profile)
+    counters: dict[str, int] | None = None  # None = keep the profile's counters (its own for a new profile)
     phase: str = PHASE_WAITING_FOR_IDLE
     idle_since: float | None = None
     idle_max_w: float = 0.0
@@ -150,18 +151,7 @@ class CoffeeEngine:
 
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
-        self.profiles = {
-            name: Profile(
-                name=name,
-                drink=p["drink"],
-                examples=p["examples"],
-                min_power_w=p.get("min_power_w"),
-                settle_s=p.get("settle_s"),
-                counter=p.get("counter"),
-                count=p.get("count", 1),
-            )
-            for name, p in stored.get("profiles", {}).items()
-        }
+        self.profiles = {name: profile_from_stored(name, p) for name, p in stored.get("profiles", {}).items()}
         for p in self.profiles.values():  # examples saved before the cap was lowered
             for ex in p.examples:
                 ex["since_prev_s"] = min(ex.get("since_prev_s", SINCE_PREV_CAP_S), SINCE_PREV_CAP_S)
@@ -303,29 +293,27 @@ class CoffeeEngine:
     def record_profile(
         self,
         profile: str,
-        drink: bool,
+        brewing: bool,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         settle_s: float | None = None,
         min_power_w: float | None = None,
-        counter: str | None = None,
-        count: int | None = None,
+        counters: dict[str, int] | None = None,
     ) -> None:
         """Learn a profile: wait for idle, record the next wave, stop by itself.
 
         timeout_s: how long to wait for the action once idle is confirmed.
         settle_s: how long the machine must be idle after the wave before it is saved.
         min_power_w: waves that peak lower are not learned, and later not counted as this profile.
-        counter, count: the counter one wave of this profile adds to, and how much
-        (for example a double cup: counter "Cup", count 2).
+        counters: what one wave adds, per counter (for example a double espresso:
+        {"Espresso": 2}); None keeps an existing profile's counters, or {profile: 1}.
         """
         self.learning = Learning(
             profile=profile,
-            drink=drink,
+            brewing=brewing,
             timeout_s=timeout_s,
             settle_s=settle_s,
             min_power_w=min_power_w,
-            counter=counter,
-            count=count,
+            counters=counters,
         )
         self._retune()
         self._notify()
@@ -363,22 +351,18 @@ class CoffeeEngine:
         p = self.profiles.get(learn.profile)
         new = p is None
         if new:
-            p = Profile(name=learn.profile, drink=learn.drink)
+            p = Profile(name=learn.profile, brewing=learn.brewing)
             self.profiles[learn.profile] = p
-        p.drink = learn.drink
+        p.brewing = learn.brewing
         if learn.min_power_w is not None:
             p.min_power_w = learn.min_power_w
         if learn.settle_s is not None:
             p.settle_s = learn.settle_s
-        if learn.counter is not None:
-            p.counter = None if learn.counter == p.name else learn.counter
-        if learn.count is not None:
-            p.count = learn.count
+        if learn.counters is not None:
+            p.counters = {} if learn.counters == {p.name: 1} else dict(learn.counters)
         p.examples.append({**wave.features, "curve": [list(point) for point in wave.curve]})
         wave.profile, wave.source, wave.distance = learn.profile, "learned", 0.0
-        if new:
-            for cb in list(self._profile_listeners):
-                cb(p.counter_name)
+        self._announce_counters(p)
         self._count(wave, learn.profile)
         self._finish_learning("saved", wave)
 
@@ -423,32 +407,43 @@ class CoffeeEngine:
         self._notify()
 
     def _count(self, wave: Wave, name: str) -> None:
-        """Add a wave of profile `name` to its counter (its own, or the one it counts as)."""
+        """Add a wave of profile `name` to each of its counters."""
         p = self.profiles.get(name)
-        counter, amount = (p.counter_name, p.count) if p else (name, 1)
-        new_counter = counter not in self.counts_total
-        self.counts_total[counter] = self.counts_total.get(counter, 0) + amount
-        wave.counted = counter
-        if new_counter:
-            for cb in list(self._profile_listeners):
-                cb(counter)
+        amounts = p.amounts if p else {name: 1}
+        for counter, amount in amounts.items():
+            new_counter = counter not in self.counts_total
+            self.counts_total[counter] = self.counts_total.get(counter, 0) + amount
+            if new_counter:
+                for cb in list(self._profile_listeners):
+                    cb(counter)
+        wave.counted = ", ".join(amounts)
         if is_drink(wave, self.profiles):
+            drinks = drink_counters(self.profiles)
+            drink = {c: a for c, a in amounts.items() if c in drinks} or amounts
+            first = next(iter(drink))
             self.hass.bus.async_fire(
                 DRINK_EVENT,
                 {
                     "entry_id": self.entry.entry_id,
                     "profile": name,
-                    "counter": counter,
-                    "added": amount,
-                    "count": self.counts_total[counter],
+                    "counters": {c: {"added": a, "count": self.counts_total[c]} for c, a in amounts.items()},
+                    "added": sum(drink.values()),  # drinks: only the drink counters (see drink_counters)
+                    "counter": first,
+                    "count": self.counts_total[first],
                     "energy_wh": wave.features["energy_wh"],
                     "duration_s": wave.features["duration_s"],
                 },
             )
 
+    def _announce_counters(self, p: Profile) -> None:
+        """Make sure a counter sensor exists for each of the profile's counters."""
+        for counter in p.amounts:
+            for cb in list(self._profile_listeners):
+                cb(counter)
+
     def counter_names(self) -> set[str]:
-        """Every counter: one per profile (or the counter it adds to), plus counters kept after deleting."""
-        return {p.counter_name for p in self.profiles.values()} | set(self.counts_total)
+        """Every counter a profile adds to, plus counters kept after deleting a profile."""
+        return {c for p in self.profiles.values() for c in p.amounts} | set(self.counts_total)
 
     def _log(self, wave: Wave) -> None:
         self.waves = [w for w in self.waves if w["id"] != wave.id]
@@ -485,16 +480,14 @@ class CoffeeEngine:
         created = p is None
         if created:
             self.profiles[incoming.name] = incoming
-            for cb in list(self._profile_listeners):
-                cb(incoming.counter_name)
+            self._announce_counters(incoming)
         else:
-            p.drink = incoming.drink
+            p.brewing = incoming.brewing
             p.min_power_w = incoming.min_power_w if incoming.min_power_w is not None else p.min_power_w
             p.settle_s = incoming.settle_s if incoming.settle_s is not None else p.settle_s
-            p.counter, p.count = incoming.counter, incoming.count
+            p.counters = incoming.counters
             p.examples = incoming.examples if replace else [*p.examples, *incoming.examples]
-            for cb in list(self._profile_listeners):
-                cb(p.counter_name)
+            self._announce_counters(p)
         self._retune()
         self._save()
         self._notify()
@@ -504,17 +497,46 @@ class CoffeeEngine:
             "examples": len(self.profiles[incoming.name].examples),
         }
 
+    def update_profile(
+        self,
+        profile: str,
+        brewing: bool | None = None,
+        counters: dict[str, int] | None = None,
+        min_power_w: float | None = None,
+        settle_s: float | None = None,
+    ) -> dict | None:
+        """Change a profile's settings without recording it again. None when there is no such profile.
+
+        Counters it no longer adds to keep their count (delete_profile or set_count tidy them up).
+        """
+        p = self.profiles.get(profile)
+        if p is None:
+            return None
+        if brewing is not None:
+            p.brewing = brewing
+        if counters is not None:
+            p.counters = {} if counters == {p.name: 1} else dict(counters)
+        if min_power_w is not None:
+            p.min_power_w = min_power_w
+        if settle_s is not None:
+            p.settle_s = settle_s
+        self._announce_counters(p)
+        self._retune()
+        self._save()
+        self._notify()
+        return {"profile": p.name, "brewing": p.brewing, "counters": p.amounts}
+
     def delete_profile(self, profile: str, keep_counter: bool = False) -> bool:
-        """Forget a profile. Unless keep_counter, its counter goes too, when no other profile uses it."""
+        """Forget a profile. Unless keep_counter, its counters go too, when no other profile uses them."""
         if profile not in self.profiles and profile not in self.counts_total:
             return False
         p = self.profiles.pop(profile, None)
-        counter = p.counter_name if p else profile
-        in_use = any(other.counter_name == counter for other in self.profiles.values())
-        if not keep_counter and not in_use:
-            self.counts_total.pop(counter, None)
-            for cb in list(self._profile_removed_listeners):
-                cb(counter)
+        for counter in p.amounts if p else [profile]:
+            in_use = any(counter in other.amounts for other in self.profiles.values())
+            if not keep_counter and not in_use:
+                self.counts_total.pop(counter, None)
+                for cb in list(self._profile_removed_listeners):
+                    cb(counter)
         if self.current_profile == profile:
             self.current_profile = None
         self._retune()

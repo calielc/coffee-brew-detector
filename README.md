@@ -37,7 +37,7 @@
 ## Features
 
 - **Maintenance.** When the water filter was replaced and the machine descaled, when each is due, and a reminder when it is.
-- **Doubles count double.** A double cup can add 2 to the Cup counter.
+- **Counters per profile.** A profile adds to one or more counters, with an amount each: a double espresso adds 2 to Espresso, a power-up followed by a cup adds 1 to Power up and 1 to Cup.
 - **Learns by example.** Call one action with a name, do the thing on the machine, and the
   profile is learned. No thresholds to tune: the idle level, the minimum power and the
   length of pauses inside an action are learned too.
@@ -73,7 +73,7 @@
    features instead (peak, energy, duration, peaks, time above 1000 W and 1600 W).
 4. **Two actions in one wave.** When two actions come close together (a power-up and a cup less than 30 s apart), they end up in one wave that matches nothing. Such a wave is split at its idle gaps of 10 s or more, and the split in which every part matches a profile is used (the fewest parts first), so each action is counted. While a wave runs, the early naming looks only at what came after the last such gap, once what came before matches a profile on its own.
 5. **Counting.** A matched wave adds one to its profile's counter. If the profile is
-   drinkable, a drink event is fired.
+   brewing, a drink event is fired.
 
 ## Requirements
 
@@ -131,7 +131,7 @@ each one like this:
 1. With the machine idle, call **Record profile** (`coffee_brew_detector.record_profile`)
    with:
    - `profile`: a name, for example `Espresso`;
-   - `drink`: `true` if it makes something to drink, else `false`.
+   - `brewing`: `true` if it makes a drink (it turns the **Brewing** sensor on and fires the drink event), else `false`.
 2. Do the action on the coffee maker within a minute.
 3. That's it. The integration:
    1. confirms the machine is idle and learns its idle level;
@@ -142,7 +142,7 @@ each one like this:
 action: coffee_brew_detector.record_profile
 data:
   profile: Espresso
-  drink: true
+  brewing: true
 ```
 
 Optional fields:
@@ -152,8 +152,7 @@ Optional fields:
 | `timeout` | `60` s | How long to wait for the action once the machine is idle. |
 | `settle_time` | `30` s | How long the machine must be idle after the action before the wave is saved. Use more for an action with long pauses. Saved with the profile, so normal detection waits as long. |
 | `min_power` | learned | A wave must peak at least this high (W) to be learned, and later to count as this profile. Without it, half the smallest peak of the profile's examples is used. |
-| `counter` | the profile itself | The counter one wave of this profile adds to. See [Doubles](#doubles). |
-| `count` | `1` | How much one wave of this profile adds to its counter. |
+| `counters` | the profile's own counter, +1 | What one wave of this profile adds, per counter. See [Counters](#counters). |
 
 The **Status** sensor shows `recording` while it works, and its `recording_step`
 attribute shows `waiting_for_idle`, `waiting_for_wave` or `recording`. When it is done, a
@@ -164,24 +163,53 @@ A counter for the profile appears right away. Run it again for the same profile 
 situations (cold machine, warm machine, right after another drink): each run adds an
 example next to the others, so matching gets more reliable with every run.
 
-### Doubles
+### Counters
 
-A double cup or a double espresso is its own wave: about twice the brewing. Record it as
-its own profile, and tell it which counter it adds to and how much:
+Each profile adds to one or more counters, with an amount each. Without `counters`, a
+profile adds 1 to a counter with its own name. Some examples:
+
+```yaml
+- profile: Power up
+  brewing: false
+  counters: {"Power up": 1}
+- profile: Cup
+  brewing: true
+  counters: {"Cup": 1}
+- profile: Power up + cup          # the morning routine, recorded as one action
+  brewing: true
+  counters: {"Power up": 1, "Cup": 1}
+- profile: Double espresso
+  brewing: true
+  counters: {"Espresso": 2}
+```
 
 ```yaml
 action: coffee_brew_detector.record_profile
 data:
-  profile: Double cup
-  drink: true
-  counter: Cup
-  count: 2
+  profile: Double espresso
+  brewing: true
+  counters:
+    Espresso: 2
 ```
 
-Each double cup then adds 2 to the **Cup** counter; there is no separate Double cup
-counter. A double can never be counted as a single cup by mistake: a wave whose brewing
-time differs by more than 40% from an example never matches it. Without a Double cup
-profile, a double is not recognised at all.
+There is one sensor per counter, whatever profiles add to it. A double can never be counted
+as a single cup by mistake: a wave whose brewing time differs by more than 40% from an
+example never matches it. Without a Double espresso profile, a double is not recognised at
+all.
+
+To change a profile's counters or brewing flag later, without recording it again, use
+**Update profile**:
+
+```yaml
+action: coffee_brew_detector.update_profile
+data:
+  profile: Cup
+  counters:
+    Cup: 1
+    Coffee: 1                       # also keep a total of all drinks
+```
+
+The old fields `drink` (for `brewing`) and `counter` + `count` (for one counter) still work.
 
 ### Correcting a count
 
@@ -238,11 +266,13 @@ returns:
 
 ```yaml
 format: coffee_brew_detector.profile
-version: 1
+version: 2
 name: Cup
-drink: true
+brewing: true
 min_power_w: null
 settle_s: null
+counters:
+  Cup: 1
 examples:
   - peak_w: 1353.3
     energy_wh: 10.71
@@ -287,7 +317,7 @@ Each coffee maker is one device with these entities:
 | **Filter / Descale overdue** | Binary sensor | On from the due day. |
 | **Filter / Descale interval** | Number | Days between, defaults 60 and 90. |
 | **Filter / Descale mark done** | Button | Done today. |
-| **&lt;Counter name&gt;** | Sensor | One per counter: a profile's own, or the one several profiles add to (Cup for Cup and Double cup). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
+| **&lt;Counter name&gt;** | Sensor | One per counter, whatever profiles add to it (Espresso for Espresso and Double espresso). The lifetime total, with state class `total`, so a corrected count is also corrected in the statistics. Attributes show whether it is drinkable and which profiles add how much. |
 
 ## Actions
 
@@ -296,27 +326,29 @@ one coffee maker.
 
 | Action | Fields | Description |
 | --- | --- | --- |
-| `record_profile` | `profile`, `drink` (required); `timeout`, `settle_time`, `min_power`, `counter`, `count` (optional) | Learn a profile from the next action, then stop by itself. Creates the profile and its counter when the name is new; adds an example otherwise. |
+| `record_profile` | `profile`, `brewing` (required); `timeout`, `settle_time`, `min_power`, `counters` (optional) | Learn a profile from the next action, then stop by itself. Creates the profile and its counters when the name is new; adds an example otherwise. |
+| `update_profile` | `profile`; at least one of `brewing`, `counters`, `settle_time`, `min_power` | Change a profile without recording it again. Counters it no longer adds to keep their count. |
 | `cancel_record_profile` | | Stop a running profile recording without saving. |
 | `export_profile` | `profile` | Return a profile as data (see [Sharing profiles](#sharing-profiles)). |
 | `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
 | `set_count` | `profile`, `count` (both required) | Set a profile's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
-| `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counter. With `keep_counter: true` the counter and its count stay. |
+| `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counters that no other profile adds to. With `keep_counter: true` the counters and their counts stay. |
 | `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
 | `start_detection` | | Resume detection. |
 | `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. |
 
 ## Events
 
-`coffee_brew_detector_drink` is fired each time a drinkable profile is counted:
+`coffee_brew_detector_drink` is fired each time a brewing profile is counted:
 
 | Field | Example | Description |
 | --- | --- | --- |
 | `entry_id` | `01M8GNT3S6…` | The coffee maker's config entry. |
-| `profile` | `Double cup` | The matched profile. |
-| `counter` | `Cup` | The counter it added to. |
-| `added` | `2` | How much it added. |
-| `count` | `42` | The counter's new lifetime count. |
+| `profile` | `Double espresso` | The matched profile. |
+| `added` | `2` | How many drinks it made: the amounts on drink counters only. A counter is a drink counter when a brewing profile adds to it alone (Cup, Espresso), so "Power up + cup" makes 1 drink. |
+| `counter` | `Espresso` | The (first) drink counter it added to. |
+| `count` | `42` | That counter's new lifetime count. |
+| `counters` | `{"Espresso": {"added": 2, "count": 42}}` | Every counter it added to, with the amount and the new count. |
 | `energy_wh` | `10.71` | Energy of the wave. |
 | `duration_s` | `50.4` | Length of the wave. |
 

@@ -90,6 +90,9 @@
     },
     "mark_done": {
       "service": "mdi:check-circle-outline"
+    },
+    "update_profile": {
+      "service": "mdi:pencil-outline"
     }
   }
 }
