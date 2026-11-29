@@ -568,3 +568,13 @@ async def test_stored_profiles_of_older_versions_load(engine):
         await engine.async_start()
     assert engine.profiles["Double espresso"].amounts == {"Espresso": 2}
     assert engine.profiles["Cup"].brewing is True
+
+
+def test_the_early_check_runs_at_most_every_two_seconds(engine):
+    t = _with_cup(engine)
+    engine.hass.async_add_executor_job.jobs.clear()
+    t = feed(engine, curve((300, IDLE), start=t))
+    for ts, watts in curve((10, 1300), start=t):  # 20 ticks, one every 0.5 s
+        engine.sample(ts, watts)
+        tick(engine, ts)
+    assert engine.hass.async_add_executor_job.jobs.count("early_verdict") == 5
