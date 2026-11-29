@@ -84,12 +84,18 @@
 
 ## Installation
 
-### HACS (custom repository)
+### Marketplace (recommended)
 
-1. In HACS, open the menu (three dots) and select **Custom repositories**.
-2. Add `https://github.com/calielc/coffee-brew-detector` with the type **Integration**.
-3. Find **Coffee Brew Detector** in HACS and select **Download**.
-4. Restart Home Assistant.
+[![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=calielc&repository=coffee-brew-detector&category=integration)
+
+1. Select the button above, or open the Marketplace and search for **Coffee Brew Detector**.
+2. Select **Download**.
+3. Restart Home Assistant if it asks you to.
+
+Not in the Marketplace search yet? It is waiting to be added to the default list. Until then,
+the button above adds it for you, or add it by hand: open the menu (three dots), select
+**Custom repositories** and add `https://github.com/calielc/coffee-brew-detector` with the type
+**Integration**.
 
 ### Manual
 
@@ -100,6 +106,10 @@
 3. Restart Home Assistant.
 
 ## Configuration
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=coffee_brew_detector)
+
+Or set it up by hand:
 
 1. Go to **Settings → Devices & services → Add integration** and select
    **Coffee Brew Detector**.
