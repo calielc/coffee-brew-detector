@@ -98,6 +98,15 @@
       },
       "descale_due": {
         "name": "Descale due"
+      },
+      "current_action": {
+        "name": "Current action",
+        "state": {
+          "idle": "Idle",
+          "starting": "Starting",
+          "brewing": "Brewing",
+          "unknown": "Unknown"
+        }
       }
     },
     "binary_sensor": {

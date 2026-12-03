@@ -578,3 +578,41 @@ def test_the_early_check_runs_at_most_every_two_seconds(engine):
         engine.sample(ts, watts)
         tick(engine, ts)
     assert engine.hass.async_add_executor_job.jobs.count("early_verdict") == 5
+
+
+def test_the_phase_model_is_built_in_the_executor_from_the_examples(engine):
+    _with_cup(engine)
+    engine._schedule_phase_model()
+    assert "build_model" in engine.hass.async_add_executor_job.jobs
+    assert set(engine.phase_model.times) == {"Cup"}
+    assert engine._model_busy is False
+
+
+def test_current_action_and_brewing_follow_the_times_per_level(engine):
+    from custom_components.coffee_brew_detector.detector import Live, Profile
+    from custom_components.coffee_brew_detector.sensor import CurrentActionSensor
+
+    engine.profiles = {
+        "Cup": Profile("Cup", True),
+        "Espresso": Profile("Espresso", True),
+        "Power up": Profile("Power up", False),
+    }
+    sensor = CurrentActionSensor(engine, "current_action")
+    assert sensor.native_value == "idle"
+    feed(engine, curve((3, 1300)))
+    assert engine.detector.active
+    assert sensor.native_value == "starting"
+    engine._apply_early(None, None, Live(["Cup", "Espresso", "Power up"], [0, 1, 0, 2, 0], 3))
+    assert sensor.native_value == "starting" and not engine.brewing
+    engine._apply_early(None, True, Live(["Cup", "Espresso"], [0, 1, 0, 6, 0], 3))
+    assert sensor.native_value == "brewing"
+    assert engine.brewing  # one check is enough: times per level only ever rule profiles out
+    assert sensor.extra_state_attributes == {
+        "candidates": ["Cup", "Espresso"],
+        "level": 3,
+        "level_seconds": {"L1": 1, "L3": 6},
+    }
+    engine._apply_early(None, True, Live(["Cup"], [0, 1, 0, 25, 0], 3))
+    assert sensor.native_value == "Cup"
+    engine._apply_early(None, None, Live([], [0, 1, 0, 60, 0], 3))
+    assert sensor.native_value == "unknown"

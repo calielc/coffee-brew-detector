@@ -24,6 +24,14 @@
       },
       "descale_due": {
         "default": "mdi:calendar-alert"
+      },
+      "current_action": {
+        "default": "mdi:coffee-maker",
+        "state": {
+          "idle": "mdi:coffee-maker-outline",
+          "brewing": "mdi:coffee-to-go",
+          "unknown": "mdi:help-circle-outline"
+        }
       }
     },
     "binary_sensor": {

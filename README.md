@@ -44,8 +44,10 @@
 - **Counters.** A profile adds to one or more lifetime counters, with an amount each: a
   double espresso adds 2 to Espresso, a power-up followed by a cup adds 1 to Power up and 1
   to Cup. The counters are ready for statistics, dashboards and the Energy panel.
-- **Brewing sensor and drink events.** A binary sensor is on while a drink is on its way,
-  and each drink fires an event, for your own automations.
+- **Live view.** A sensor shows what the machine is doing while it does it: a power-up
+  within seconds, `brewing` about 8 s into a drink, and the drink's name as soon as only one
+  is left. A binary sensor is on while a drink is on its way, and each drink fires an event,
+  for your own automations.
 - **Device controls.** A switch pauses detection (for example while descaling), and a
   button cancels a profile recording.
 - **Maintenance.** When the water filter was replaced and the machine descaled, when each
@@ -77,10 +79,34 @@
 4. **Two actions in one wave.** When two actions come close together (a power-up and a cup less than 30 s apart), they end up in one wave that matches nothing. Such a wave is split at its idle gaps of 10 s or more, and the split in which every part matches a profile is used (the fewest parts first), so each action is counted. While a wave runs, the early naming looks only at what came after the last such gap, once what came before matches a profile on its own.
 5. **Counting.** A matched wave adds to each counter of its profile (see
    [Counters](#counters)). If the profile is brewing, a drink event is fired.
-6. **Early naming.** While a wave runs, it is compared with the start of each example.
-   As soon as only one profile can still fit it, the **Recent profile** sensor names it,
-   often halfway through brewing, and the **Brewing** sensor turns on when only drinks can
-   still fit. The matching runs in the background, off Home Assistant's event loop.
+6. **Phases.** A coffee maker works in steps, each at its own power level: grinding and the
+   pump alone (about 100 W), pre-heating (600 W), brewing with the heater and pump (1250 W),
+   and full heat at power-up (1800 W). The levels are learned from the examples, so another
+   machine gets its own. Each step takes about the same time every run, so each profile
+   learns its seconds per level, from its examples and from the waves it counted. On one
+   machine:
+
+   | Profile | L1 | L2 | L3 (brew) | L4 (full heat) |
+   | --- | --- | --- | --- | --- |
+   | Rinsing off | 6 s | | | |
+   | Power up | 3–7 s | 13–19 s | | 5–15 s |
+   | Espresso | 8–10 s | 9 s | 16–18 s | |
+   | Cup | 6–10 s | 5–11 s | 27–30 s | |
+
+   The order of the steps is not used: the start (grinding, pre-heating) shuffles a bit
+   from run to run, the time per level does not.
+7. **Live view.** While a wave runs, its seconds per level only go up. So a profile drops
+   out as soon as the wave stays at a level longer than that profile ever does (25% or 3 s
+   of margin), and a power-up drops out when there is no full heat within a few seconds.
+   The **Current action** sensor shows what is left: `Power up` about 6 s in, `brewing`
+   about 8 s into a drink (only drinks are left), and `Cup` once an espresso's time at the
+   brew level has passed. The **Brewing** sensor turns on with `brewing`. A cup and an
+   espresso start the same way, so which one it is shows only when the espresso would
+   stop. The checks run every 2 s in the background, off Home Assistant's event loop.
+8. **Ties.** The curves of a cup and an espresso can look alike. When the nearest example
+   belongs to a profile whose times per level the wave does not fit, and another matching
+   profile does fit them, that one is counted. The **Recent profile** sensor still names a
+   profile early when the curve alone is sure.
 
 ## Requirements
 
@@ -331,8 +357,9 @@ Each coffee maker is one device with these entities:
 | Entity | Type | Description |
 | --- | --- | --- |
 | **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes: `recording_profile` and `recording_step` while recording, `reading_source` (`plug` or `entity`), the learned idle level (`idle_max_w`), the start threshold (`start_threshold_w`) and the idle time that ends a wave (`quiet_s`). |
-| **Recent profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes: `profiles`, with per profile `brewing`, `counters`, `examples`, `examples_with_curve` and `min_peak_w`; and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), `match_distance` (0 is identical to an example, up to 1 is a match), `started`, its features and its curve. |
-| **Brewing** | Binary sensor | On while a drink is on its way: as soon as the wave in progress can only be a drinkable profile, often halfway through brewing. A cup that may still turn out a double cup is a drink either way, so Brewing turns on before the Recent profile sensor can name it. Off 5 s after the machine goes idle (short dips inside a cup keep it on), or as soon as a non-drink (power-up, rinse) could be it. Useful for occupancy or lights. |
+| **Recent profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes: `level_bounds_w` (the learned watts between the power levels); `profiles`, with per profile `brewing`, `counters`, `examples`, `examples_with_curve`, `min_peak_w` and `level_seconds` (shortest and longest seconds per level); and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), `match_distance` (0 is identical to an example, up to 1 is a match), `last_wave_level_seconds`, `last_wave_phase_fits` (the profiles its times fit), `started`, its features and its curve. |
+| **Current action** | Sensor | What the machine is doing now: `idle`, `starting` (a wave runs, nothing ruled out yet), `brewing` (only drinks are left), a profile name (only that one is left, for example `Power up` or `Cup`) or `unknown` (no profile does this). See [How it works](#how-it-works). Attributes: `candidates` (the profiles still left), `level` (the power level now) and `level_seconds` (seconds at each level so far). |
+| **Brewing** | Binary sensor | On while a drink is on its way: as soon as only drinks are left by their times per level, about 8 s into a drink. Off 5 s after the machine goes idle (short dips inside a cup keep it on), or as soon as only non-drinks (power-up, rinse) are left. Useful for occupancy or lights. |
 | **Filter / Descale last done** | Sensor (date) | When the filter was last replaced, or the machine last descaled. |
 | **Filter / Descale due** | Sensor (date) | Last done plus the interval. |
 | **Filter / Descale overdue** | Binary sensor | On from the due day. |
@@ -417,6 +444,9 @@ actions:
 
 ## Tips and troubleshooting
 
+- **Current action stays on `brewing` until the end.** Two profiles with the same times per
+  level are still left, for example a cup and a double espresso. Record the action you
+  make less often once more, so its times are learned from more than one example.
 - **A wave is not recognised** (the **Recent profile** attribute `last_wave_profile` is
   empty, nothing counted). It is not close enough to any example. Record that profile once
   more in the same situation (the **Record a profile** dialog, pick the existing profile) to
@@ -468,6 +498,7 @@ history:
 ```bash
 python tools/replay_check.py power.json    # wave detection
 python tools/profile_check.py power.json   # profile matching (N=examples per profile)
+python tools/phase_check.py <config>/.storage/coffee_brew_detector.<entry_id>   # phases: replay the wave log
 ```
 
 ## License
