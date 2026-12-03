@@ -1,4 +1,4 @@
-"""Status, last recognised profile, and one counter per counter name."""
+"""Status, current action, last recognised profile, and one counter per counter name."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ async def async_setup_entry(
     async_add_entities(
         [
             StatusSensor(engine, "status"),
+            CurrentActionSensor(engine, "current_action"),
             ProfileSensor(engine, "profile"),
             *(TaskDateSensor(engine, task, "last_done") for task in TASKS),
             *(TaskDateSensor(engine, task, "due") for task in TASKS),
@@ -77,6 +78,40 @@ class StatusSensor(CoffeeEntity, SensorEntity):
         }
 
 
+class CurrentActionSensor(CoffeeEntity, SensorEntity):
+    """What the machine is doing right now, named as soon as its times per power level allow.
+
+    idle; starting (a wave runs, nothing ruled out yet); brewing (only drinks are
+    left, which one is still open); a profile name (only that one is left);
+    unknown (no profile does this).
+    """
+
+    @property
+    def native_value(self) -> str:
+        e = self.engine
+        if not e.detector.active:
+            return "idle"
+        live = e.live
+        if live is None:
+            return "starting"
+        if not live.candidates:
+            return "unknown"
+        if len(live.candidates) == 1:
+            return live.candidates[0]
+        return "brewing" if live.drink(e.profiles) is True else "starting"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        live = self.engine.live
+        if live is None or not self.engine.detector.active:
+            return {"candidates": [], "level": 0, "level_seconds": {}}
+        return {
+            "candidates": live.candidates,
+            "level": live.level,
+            "level_seconds": {f"L{i}": s for i, s in enumerate(live.levels) if i and s},
+        }
+
+
 class ProfileSensor(CoffeeEntity, SensorEntity):
     """The last recognised profile. It changes as soon as a wave in progress can only be one profile."""
 
@@ -89,7 +124,10 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         e = self.engine
+        model = e.phase_model
+        times = model.times if model else {}
         attrs: dict = {
+            "level_bounds_w": model.bounds if model else [],
             "profiles": {
                 n: {
                     "brewing": p.brewing,
@@ -98,6 +136,13 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
                     "examples": len(p.examples),
                     "examples_with_curve": sum(1 for ex in p.examples if ex.get("curve")),
                     "min_peak_w": p.min_peak_w,
+                    "level_seconds": {
+                        f"L{i}": [round(times[n].low[i], 1), round(times[n].high[i], 1)]
+                        for i in range(1, len(times[n].high))
+                        if times[n].high[i]
+                    }
+                    if n in times
+                    else {},
                 }
                 for n, p in e.profiles.items()
             },
@@ -107,6 +152,8 @@ class ProfileSensor(CoffeeEntity, SensorEntity):
             attrs |= {
                 "last_wave_profile": wave.profile,
                 "match_distance": wave.distance,
+                "last_wave_level_seconds": {f"L{i}": s for i, s in enumerate(wave.levels or []) if i and s},
+                "last_wave_phase_fits": wave.phase_fits,
                 "started": wave.started,
                 **wave.features,
                 "curve": wave.curve,

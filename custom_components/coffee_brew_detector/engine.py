@@ -33,6 +33,7 @@ from .detector import (
     SINCE_PREV_CAP_S,
     START_W,
     SURE_STREAK,
+    Live,
     Profile,
     Wave,
     WaveDetector,
@@ -48,6 +49,7 @@ from .detector import (
     start_threshold,
 )
 from .maintenance import Task, load_tasks
+from .phases import PhaseModel, build_model
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -134,6 +136,10 @@ class CoffeeEngine:
         self._handling = False
         self._early_busy = False
         self._early_at: float | None = None  # when the last early check started
+        self.phase_model: PhaseModel | None = None  # times per level of each profile, see phases.py
+        self._model_busy = False
+        self._model_again = False
+        self.live: Live | None = None  # what the wave in progress can still be, by its times per level
         self._wave_number = 0  # goes up when a wave starts, so a late early check for an old wave is dropped
 
     # ---- listeners -------------------------------------------------------
@@ -172,6 +178,7 @@ class CoffeeEngine:
             self.last_wave = Wave(**self.waves[-1])
         self.detector = self._new_detector()
 
+        self._schedule_phase_model()
         unsub = self.entry.async_on_unload
         if self.plug_host:
             self.source = "plug"
@@ -261,6 +268,7 @@ class CoffeeEngine:
         if self.detector.active and not was_active:
             self._before_wave, self._early = self.current_profile, (None, 0)
             self._wave_number += 1
+            self.live = None
             self._early_at = None  # check a new wave on the next tick
         if self.detector.active != was_active:
             self._notify()
@@ -281,33 +289,46 @@ class CoffeeEngine:
         self.entry.async_create_background_task(
             self.hass,
             self._async_recognise_early(
-                self._wave_number, self.detector.curve_so_far(), snapshot_profiles(self.profiles), self.detector.start_w
+                self._wave_number,
+                self.detector.curve_so_far(),
+                snapshot_profiles(self.profiles),
+                self.detector.start_w,
+                self.phase_model,
             ),
             f"{DOMAIN} early recognition",
         )
 
     async def _async_recognise_early(
-        self, wave_number: int, curve: list[list[float]], profiles: dict[str, Profile], start_w: float
+        self,
+        wave_number: int,
+        curve: list[list[float]],
+        profiles: dict[str, Profile],
+        start_w: float,
+        model: PhaseModel | None = None,
     ) -> None:
         try:
-            name, drink = await self.hass.async_add_executor_job(early_verdict, curve, profiles, start_w)
+            name, drink, live = await self.hass.async_add_executor_job(early_verdict, curve, profiles, start_w, model)
         finally:
             self._early_busy = False
         if wave_number != self._wave_number or not self.detector.active or self.learning:
             return  # the wave ended, or learning started, while the check ran
-        self._apply_early(name, drink)
+        self._apply_early(name, drink, live)
 
-    def _apply_early(self, name: str | None, drink: bool | None) -> None:
+    def _apply_early(self, name: str | None, drink: bool | None, live: Live | None = None) -> None:
         previous, streak = self._early
         streak = streak + 1 if name and name == previous else (1 if name else 0)
         self._early = (name, streak)
+        if live != self.live:
+            self.live = live
+            self._notify()
         if name and streak >= SURE_STREAK and self.current_profile != name:
             self.current_profile, self._named_early = name, True
             self._notify()
-        self._update_brewing(drink)
+        # times per level only ever rule profiles out, so one check is enough; the curve needs a streak
+        self._update_brewing(drink, needed=1 if live is not None else SURE_STREAK)
 
-    def _update_brewing(self, verdict: bool | None) -> None:
-        """Brewing turns on after SURE_STREAK checks that only drinks fit, off when a non-drink fits.
+    def _update_brewing(self, verdict: bool | None, needed: int = SURE_STREAK) -> None:
+        """Brewing turns on after `needed` checks that only drinks fit, off when a non-drink fits.
 
         It does not turn on while the machine is idle; sample() turns it off after BREWING_IDLE_OFF_S idle.
         """
@@ -316,7 +337,7 @@ class CoffeeEngine:
             self._brewing_streak += 1
         elif verdict is False:
             self._brewing_streak = 0
-        ready = self._brewing_streak >= SURE_STREAK and not idle
+        ready = self._brewing_streak >= needed and not idle
         brewing = False if verdict is False else (self.brewing or ready)
         if brewing != self.brewing:
             self.brewing = brewing
@@ -433,7 +454,7 @@ class CoffeeEngine:
             learn.phase = PHASE_WAITING_FOR_WAVE  # not the action; keep waiting until the timeout
         recording = bool(learn and learn.phase == PHASE_RECORDING)
         parts = await self.hass.async_add_executor_job(
-            classify, wave, snapshot_profiles(self.profiles), self.detector.start_w, not recording
+            classify, wave, snapshot_profiles(self.profiles), self.detector.start_w, not recording, self.phase_model
         )
         if recording and self.learning is not learn:
             recording = False  # learning was cancelled while the wave was matched
@@ -451,6 +472,7 @@ class CoffeeEngine:
             self.current_profile = self._before_wave  # the early guess did not hold
         self._early, self._named_early = (None, 0), False
         self.brewing, self._brewing_streak = False, 0  # the drink (if any) is done
+        self.live = None
         self.last_wave = final
         if not parts:
             self._log(wave)
@@ -640,6 +662,36 @@ class CoffeeEngine:
 
     def _save(self) -> None:
         self._store.async_delay_save(self._data, 10)
+        self._schedule_phase_model()  # profiles or the wave log changed
+
+    # ---- phase model -----------------------------------------------------
+
+    def _schedule_phase_model(self) -> None:
+        """Rebuild the times per level in the executor; once at a time, again if asked meanwhile."""
+        if self._model_busy:
+            self._model_again = True
+            return
+        self._model_busy = True
+        self.entry.async_create_background_task(self.hass, self._async_build_phase_model(), f"{DOMAIN} phases")
+
+    async def _async_build_phase_model(self) -> None:
+        try:
+            while True:
+                self._model_again = False
+                examples = {
+                    name: [ex["curve"] for ex in p.examples if ex.get("curve")] for name, p in self.profiles.items()
+                }
+                counted = [
+                    (w.get("profile"), w.get("distance"), w.get("curve")) for w in self.waves if w.get("profile")
+                ]
+                self.phase_model = await self.hass.async_add_executor_job(
+                    build_model, examples, counted, self.detector.start_w
+                )
+                if not self._model_again:
+                    break
+        finally:
+            self._model_busy = False
+        self._notify()
 
 
 __all__ = ["CoffeeEngine", "read_plug"]
