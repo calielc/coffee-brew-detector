@@ -7,6 +7,11 @@ from itertools import combinations, pairwise
 import math
 import uuid
 
+try:
+    from .phases import PhaseModel, fits, still_possible
+except ImportError:  # loaded as a plain module by the tests and tools/
+    from phases import PhaseModel, fits, still_possible  # type: ignore[no-redef]
+
 START_W = 10.0  # lowest start threshold, above idle twitches (up to ~8 W); the learned idle level can raise it
 IDLE_MARGIN_W = 3.0  # a wave starts this far above the highest idle reading
 QUIET_S = 30.0  # a wave ends after at least this long below the start threshold
@@ -24,6 +29,7 @@ ACTIVE_FRACTION = 0.25  # "active" = at or above this share of the wave's peak
 MAX_ACTIVE_RATIO = 1.4  # active time may differ this much (same action: up to ~1.1; a double: ~1.8)
 SURE_MIN_FRACTION = 0.5  # a wave in progress is named only after half the example's active time
 SURE_STREAK = 3  # ...and only after it was the single candidate this many checks in a row
+IDLE_RESTART_S = 3.0  # live: a drink after an idle gap this long is looked at on its own
 SPLIT_GAP_S = 10.0  # an unrecognised wave may be split at idle gaps at least this long
 MAX_SPLIT_PARTS = 4  # into at most this many parts
 
@@ -54,6 +60,8 @@ class Wave:
     distance: float | None = None
     source: str = "auto"  # auto, learned
     counted: str | None = None  # profile this wave was counted under, if any
+    levels: list[float] | None = None  # seconds at each power level (index 0 = idle), see phases.py
+    phase_fits: list[str] | None = None  # profiles whose times per level the wave fits
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -364,26 +372,33 @@ def drink_on_its_way(curve: list[list[float]], profiles: dict[str, Profile]) -> 
     return True if active_seconds(curve) >= SURE_MIN_FRACTION * shortest else None
 
 
-def match(wave: Wave, profiles: dict[str, Profile]) -> None:
+def match(wave: Wave, profiles: dict[str, Profile], phase_fits: list[str] | None = None) -> None:
     """Set wave.profile/distance from the nearest example (None if none is close).
 
     A profile is only a candidate when the wave reaches the profile's floor (its
     minimum power, or half its smallest example peak), so idle blips never match.
     wave.distance is the nearest score: 0 is identical, up to 1 matches.
+
+    phase_fits breaks ties between curves that look alike (a cup and an espresso):
+    when the nearest profile does not fit the wave's times per level but another
+    matching profile does, that one wins.
     """
-    best_name, best = None, math.inf
+    scores: dict[str, float] = {}
     peak = wave.features["peak_w"]
     for p in profiles.values():
         if peak < p.floor_w:
             continue
         for ex in p.examples:
-            score = example_score(wave, ex)
-            if score < best:
-                best_name, best = p.name, score
+            scores[p.name] = min(scores.get(p.name, math.inf), example_score(wave, ex))
     wave.source = "auto"
-    if best_name is None or math.isinf(best):
+    best_name = min(scores, key=scores.get, default=None)
+    if best_name is None or math.isinf(scores[best_name]):
         wave.profile, wave.distance = None, None
         return
+    if phase_fits is not None and best_name not in phase_fits:
+        fitting = [n for n in phase_fits if scores.get(n, math.inf) <= 1.0]
+        best_name = min(fitting, key=scores.get, default=best_name)
+    best = scores[best_name]
     wave.distance = round(best, 3)
     wave.profile = best_name if best <= 1.0 else None
 
@@ -627,15 +642,74 @@ def snapshot_profiles(profiles: dict[str, Profile]) -> dict[str, Profile]:
     return {name: replace(p, examples=list(p.examples), counters=dict(p.counters)) for name, p in profiles.items()}
 
 
-def classify(wave: Wave, profiles: dict[str, Profile], start_w: float, split: bool) -> list[Wave] | None:
-    """Match a finished wave (sets wave.profile) and, when nothing matched and split is True, try to split it."""
-    match(wave, profiles)
-    return split_match(wave, profiles, start_w) if split and not wave.profile else None
+def classify(
+    wave: Wave, profiles: dict[str, Profile], start_w: float, split: bool, model: PhaseModel | None = None
+) -> list[Wave] | None:
+    """Match a finished wave (sets wave.profile) and, when nothing matched and split is True, try to split it.
+
+    With a phase model, the wave also gets its times per level and the profiles they fit.
+    A wave that matched a profile whose times it does not fit is also tried as a split:
+    a cold machine's heat-up, a pause and then a drink can look enough like the drink
+    alone, and the power-up would not be counted. When every part matches, the parts
+    are counted and the wave itself is not (its profile is cleared).
+    """
+    if model is not None and model.times:
+        seconds, _ = model.seconds(wave.curve)
+        wave.levels = [round(s, 1) for s in seconds]
+        wave.phase_fits = fits(model, wave.curve)
+    match(wave, profiles, wave.phase_fits)
+    if not split:
+        return None
+    if not wave.profile:
+        return split_match(wave, profiles, start_w)
+    if model is not None and wave.profile in model.times and wave.profile not in (wave.phase_fits or []):
+        parts = split_match(wave, profiles, start_w)
+        if parts and len(parts) > 1:
+            wave.profile = None
+            return parts
+    return None
+
+
+@dataclass(slots=True)
+class Live:
+    """What a wave in progress can still be, by its times per level (see phases.py)."""
+
+    candidates: list[str]
+    levels: list[float]  # seconds at each level so far, of the part being named
+    level: int  # the level right now
+
+    def drink(self, profiles: dict[str, Profile]) -> bool | None:
+        """True when only drinks are left, False when only non-drinks, None when mixed or nothing."""
+        kinds = {profiles[n].brewing for n in self.candidates if n in profiles}
+        return next(iter(kinds)) if len(kinds) == 1 else None
+
+
+def live_view(curve: list[list[float]], profiles: dict[str, Profile], start_w: float, model: PhaseModel) -> Live:
+    """The profiles a wave in progress can still be.
+
+    Looks at the part after an earlier action (current_part). When nothing fits
+    the whole part, it tries what came after the last idle gap: a drink on a cold
+    machine starts with a heat-up that alone is not a profile.
+    """
+    part = current_part(curve, profiles, start_w)
+    candidates = still_possible(model, part)
+    if not candidates:
+        gaps = idle_gaps(part, start_w, min_gap_s=IDLE_RESTART_S)
+        if gaps:
+            _, tail = cut(part, gaps[-1][1], math.inf, start_w)
+            if len(tail) >= 2:
+                part, candidates = tail, still_possible(model, tail)
+    seconds, _ = model.seconds(part)
+    return Live(candidates, [round(s, 1) for s in seconds], model.level(curve[-1][1]) if curve else 0)
 
 
 def early_verdict(
-    curve: list[list[float]], profiles: dict[str, Profile], start_w: float
-) -> tuple[str | None, bool | None]:
-    """For a wave in progress: the only profile that still fits (or None), and whether only drinks fit."""
+    curve: list[list[float]], profiles: dict[str, Profile], start_w: float, model: PhaseModel | None = None
+) -> tuple[str | None, bool | None, Live | None]:
+    """For a wave in progress: the only profile the curve still fits (or None), whether only
+    drinks fit, and, with a phase model, what the times per level still allow."""
     part = current_part(curve, profiles, start_w)
-    return sure_profile(part, profiles), drink_on_its_way(part, profiles)
+    if model is None or not model.times:
+        return sure_profile(part, profiles), drink_on_its_way(part, profiles), None
+    live = live_view(curve, profiles, start_w, model)
+    return sure_profile(part, profiles), live.drink(profiles), live
