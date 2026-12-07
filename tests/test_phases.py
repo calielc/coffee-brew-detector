@@ -17,6 +17,7 @@ EXAMPLES = {
     "Cup": [REAL["cup_morning"], REAL["cup_today"]],
     "Rinsing off": [REAL["rinse_morning"], REAL["rinse_today"]],
     "Espresso": [REAL["espresso"], REAL["espresso_warm"]],
+    "Double espresso": [REAL["double_espresso"]],
 }
 
 
@@ -58,7 +59,7 @@ def test_a_power_up_is_known_within_seconds(model):
 
 def test_a_cup_rules_out_the_power_up_and_the_rinse_early_and_the_espresso_later(model):
     cup = REAL["cup_long"]
-    assert set(still_possible(model, until(cup, 10))) == {"Cup", "Espresso"}  # only drinks: brewing
+    assert set(still_possible(model, until(cup, 10))) == {"Cup", "Espresso", "Double espresso"}  # only drinks: brewing
     assert still_possible(model, cup) == ["Cup"]  # past an espresso's time at the brew level
 
 
@@ -73,7 +74,7 @@ def _profiles():
     out = {}
     for name, curves in EXAMPLES.items():
         examples = [{**wave_features(c, 300, FLOOR), "curve": c} for c in curves]
-        out[name] = Profile(name, name in ("Cup", "Espresso"), examples)
+        out[name] = Profile(name, name in ("Cup", "Espresso", "Double espresso"), examples)
     return out
 
 
@@ -101,7 +102,7 @@ def test_phases_do_not_change_a_clear_match(model):
 def test_early_verdict_says_brewing_then_names_the_cup(model):
     profiles = _profiles()
     _, drink, live = early_verdict(until(REAL["cup_long"], 10), profiles, FLOOR, model)
-    assert drink is True and set(live.candidates) == {"Cup", "Espresso"}
+    assert drink is True and set(live.candidates) == {"Cup", "Espresso", "Double espresso"}
     _, drink, live = early_verdict(REAL["cup_long"], profiles, FLOOR, model)
     assert live.candidates == ["Cup"]
     _, drink, live = early_verdict(until(REAL["power_up_warm"], 6), profiles, FLOOR, model)
@@ -111,3 +112,19 @@ def test_early_verdict_says_brewing_then_names_the_cup(model):
 def test_without_a_model_early_verdict_uses_the_curves():
     _, _, live = early_verdict(until(REAL["cup_long"], 10), _profiles(), FLOOR)
     assert live is None
+
+
+def test_a_cold_start_that_looks_like_a_double_espresso_is_split_into_power_up_and_cup(model):
+    profiles = _profiles()
+    plain, with_phases = _wave(REAL["cold_power_up_then_cup"]), _wave(REAL["cold_power_up_then_cup"])
+    assert classify(plain, profiles, FLOOR, split=True) is None
+    assert plain.profile == "Double espresso"  # the whole wave matches; the power-up is not counted
+    parts = classify(with_phases, profiles, FLOOR, split=True, model=model)
+    assert [p.profile for p in parts] == ["Power up", "Cup"]
+    assert with_phases.profile is None  # the parts are counted, not the wave
+
+
+def test_a_wave_that_fits_its_profile_is_not_split(model):
+    wave = _wave(REAL["cup_long"])
+    assert classify(wave, _profiles(), FLOOR, split=True, model=model) is None
+    assert wave.profile == "Cup"

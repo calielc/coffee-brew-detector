@@ -105,7 +105,10 @@
    stop. The checks run every 2 s in the background, off Home Assistant's event loop.
 8. **Ties.** The curves of a cup and an espresso can look alike. When the nearest example
    belongs to a profile whose times per level the wave does not fit, and another matching
-   profile does fit them, that one is counted. The **Recent profile** sensor still names a
+   profile does fit them, that one is counted. When the wave matches a profile it does not fit the
+   times of, it is also tried as a split: a cold machine heats up, pauses, and then brews a
+   cup, and the whole wave can look like a double espresso. If every part matches a profile,
+   the parts are counted (a power-up and a cup), not the wave. The **Recent profile** sensor still names a
    profile early when the curve alone is sure.
 
 ## Requirements
@@ -125,11 +128,6 @@
 1. Select the button above, or open the Marketplace and search for **Coffee Brew Detector**.
 2. Select **Download**.
 3. Restart Home Assistant if it asks you to.
-
-Not in the Marketplace search yet? It is waiting to be added to the default list. Until then,
-the button above adds it for you, or add it by hand: open the menu (three dots), select
-**Custom repositories** and add `https://github.com/calielc/coffee-brew-detector` with the type
-**Integration**.
 
 ### Manual
 

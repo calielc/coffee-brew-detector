@@ -648,13 +648,26 @@ def classify(
     """Match a finished wave (sets wave.profile) and, when nothing matched and split is True, try to split it.
 
     With a phase model, the wave also gets its times per level and the profiles they fit.
+    A wave that matched a profile whose times it does not fit is also tried as a split:
+    a cold machine's heat-up, a pause and then a drink can look enough like the drink
+    alone, and the power-up would not be counted. When every part matches, the parts
+    are counted and the wave itself is not (its profile is cleared).
     """
     if model is not None and model.times:
         seconds, _ = model.seconds(wave.curve)
         wave.levels = [round(s, 1) for s in seconds]
         wave.phase_fits = fits(model, wave.curve)
     match(wave, profiles, wave.phase_fits)
-    return split_match(wave, profiles, start_w) if split and not wave.profile else None
+    if not split:
+        return None
+    if not wave.profile:
+        return split_match(wave, profiles, start_w)
+    if model is not None and wave.profile in model.times and wave.profile not in (wave.phase_fits or []):
+        parts = split_match(wave, profiles, start_w)
+        if parts and len(parts) > 1:
+            wave.profile = None
+            return parts
+    return None
 
 
 @dataclass(slots=True)
