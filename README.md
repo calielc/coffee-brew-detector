@@ -422,8 +422,9 @@ the drink is also added to the profile's counters (no drink event is fired for i
 the range holds more than one wave, give `wave_number`. `entity_id` reads another power
 sensor than the coffee maker's.
 
-Seconds of quiet before and after the wave help: the highest quiet reading at the edges of
-the range (below 5% of its peak, at least 3 s in all) is the noise of the idle machine, and
+Seconds of quiet before and after the wave help: the quiet readings at the edges of the
+range (below 5% of its peak, at least 3 s in all) give the noise of the idle machine (their
+90th percentile, so the tail of a wave at the edge does not count), and
 the wave starts 3 W above it, never below 10 W. The response shows it as `idle_level_w` and
 `start_level_w`. Without a wave or without that much quiet, the usual start level of the
 coffee maker is used. A range of only noise finds no wave.

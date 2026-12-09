@@ -136,3 +136,14 @@ def test_noise_above_the_usual_start_level_does_not_stretch_the_wave():
     assert waves_from_readings(NOISY, 10.0, QUIET_S)[0].features["duration_s"] > 25
     (wave,) = waves_from_readings(NOISY, 15.0, QUIET_S)
     assert wave.features["duration_s"] == 19.5
+
+
+def test_the_tail_of_a_wave_at_the_edge_of_the_range_is_not_idle():
+    from history import idle_level
+
+    # real history (2026-12-09, sensor updates every ~6 s): the wave ends in an 88 W reading held for 6 s
+    espresso = [(0.0, 0.0), (74.0, 22.15), (80.0, 601.0), (89.0, 889.8), (94.0, 1226.1), (106.0, 87.9)]
+    quiet = [(112.0, 2.1), (118.0, 3.65), (123.0, 2.19), (138.0, 2.07), (153.0, 2.1), (168.0, 2.05)]
+    assert 2.0 <= idle_level(espresso + quiet) <= 4.0  # not 88 W, which would cut the start of the next wave
+    (wave,) = waves_from_readings(espresso + quiet, 10.0, QUIET_S)
+    assert wave.features["peak_w"] == 1226.1 and wave.curve[0][1] == 22.15
