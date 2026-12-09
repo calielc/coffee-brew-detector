@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -616,3 +617,156 @@ def test_current_action_and_brewing_follow_the_times_per_level(engine):
     assert sensor.native_value == "Cup"
     engine._apply_early(None, None, Live([], [0, 1, 0, 60, 0], 3))
     assert sensor.native_value == "unknown"
+
+
+# ---- import from data, file and history ----------------------------------------------------------
+
+BARE_CUP = {"curve": [[0, 600], [5, 1300], [25, 1250], [26, 2], [90, 2]]}
+
+
+def test_a_bare_wave_makes_a_new_profile_when_brewing_is_said(engine):
+    added = []
+    engine.add_profile_listener(added.append)
+    result = engine.import_profile(BARE_CUP, "Lungo", brewing=True, counters={"Lungo": 2})
+    assert result == {"profile": "Lungo", "created": True, "examples": 1}
+    p = engine.profiles["Lungo"]
+    assert p.brewing and p.counters == {"Lungo": 2} and p.examples[0]["curve"][0] == [0.0, 600.0]
+    assert added == ["Lungo"]
+
+
+@pytest.mark.parametrize(
+    ("data", "name", "error"),
+    [
+        (BARE_CUP, None, "profile name"),
+        (BARE_CUP, "Lungo", "needs brewing"),
+        ({"curves": [[[0, 600], [1, 650]], [[0, 5], [1, 6]]]}, "Lungo", "0 waves"),
+    ],
+)
+def test_a_bare_wave_needs_a_name_and_for_a_new_profile_brewing(engine, data, name, error):
+    with pytest.raises(ValueError, match=error):
+        engine.import_profile(data, name, brewing=True if error == "0 waves" else None)
+    assert engine.profiles == {}
+
+
+def test_a_bare_wave_added_to_a_profile_keeps_its_settings(engine):
+    learn_cup(engine, min_power_w=50, settle_s=40, counters={"Cup": 1, "Coffee": 1})
+    result = engine.import_profile(BARE_CUP, "Cup")
+    assert result == {"profile": "Cup", "created": False, "examples": 2}
+    p = engine.profiles["Cup"]
+    assert (p.brewing, p.min_power_w, p.settle_s, p.counters) == (True, 50, 40, {"Cup": 1, "Coffee": 1})
+    engine.import_profile(BARE_CUP, "Cup", brewing=False, counters={"Cup": 2}, min_power_w=80, settle_s=35)
+    assert (p.brewing, p.min_power_w, p.settle_s, p.counters) == (False, 80, 35, {"Cup": 2})
+
+
+def test_a_bare_wave_below_the_minimum_power_is_refused(engine):
+    learn_cup(engine)
+    with pytest.raises(ValueError, match="below the minimum"):
+        engine.import_profile({"watts": [20, 20, 20]}, "Cup", min_power_w=500)
+    assert len(engine.profiles["Cup"].examples) == 1
+
+
+def test_fields_given_win_over_an_exported_profile(engine):
+    learn_cup(engine)
+    data = engine.export_profile("Cup")
+    engine.import_profile(data, "Cup kitchen", brewing=False, counters={"Cup": 3}, min_power_w=70, settle_s=45)
+    p = engine.profiles["Cup kitchen"]
+    assert (p.brewing, p.counters, p.min_power_w, p.settle_s) == (False, {"Cup": 3}, 70, 45)
+
+
+def test_something_that_is_neither_an_export_nor_a_wave_is_refused(engine):
+    with pytest.raises(ValueError, match="curve, curves or watts"):
+        engine.import_profile({"name": "x"})
+
+
+# a 20 s brew at 10:00 and another at 10:05, as the recorder stores them: changes only
+HISTORY = [
+    (0.0, 2.0), (5.0, 600.0), (10.0, 1300.0), (25.0, 2.0),
+    (300.0, 600.0), (305.0, 1300.0), (320.0, 2.0), (400.0, 2.0),
+]  # fmt: skip
+START = datetime(2026, 12, 8, 8, 0, tzinfo=UTC)
+
+
+def history_engine(engine, readings=HISTORY):
+    engine._async_readings = AsyncMock(return_value=readings)
+    return engine
+
+
+async def test_history_preview_describes_the_waves_and_changes_nothing(engine):
+    history_engine(engine)
+    result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=10))
+    assert result["added"] is False and result["found_waves"] == 2
+    assert [w["wave_number"] for w in result["waves"]] == [1, 2]
+    assert result["waves"][0]["peak_w"] == 1300.0
+    assert engine.profiles == {}
+
+
+async def test_history_adds_the_only_wave_as_an_example(engine):
+    history_engine(engine, [*HISTORY[:4], (100.0, 2.0)])
+    result = await engine.async_import_from_history(
+        "Cup", START, START + timedelta(minutes=2), brewing=True, preview=False
+    )
+    assert result["added"] and result["created"] and result["examples"] == 1 and result["counted"] == {}
+    assert engine.profiles["Cup"].examples[0]["peak_w"] == 1300.0
+    assert engine.counts_total == {}
+
+
+async def test_history_with_two_waves_needs_a_wave_number(engine):
+    history_engine(engine)
+    end = START + timedelta(minutes=10)
+    with pytest.raises(ValueError, match="2 waves"):
+        await engine.async_import_from_history("Cup", START, end, brewing=True, preview=False)
+    result = await engine.async_import_from_history("Cup", START, end, brewing=True, wave_number=2, preview=False)
+    assert result["examples"] == 1
+    with pytest.raises(ValueError, match="wave_number 3"):
+        await engine.async_import_from_history("Cup", START, end, wave_number=3)
+
+
+async def test_history_can_also_count_the_missed_drink(engine):
+    learn_cup(engine, counters={"Cup": 1, "Coffee": 1})
+    before = dict(engine.counts_total)
+    history_engine(engine, [*HISTORY[:4], (100.0, 2.0)])
+    result = await engine.async_import_from_history(
+        "Cup", START, START + timedelta(minutes=2), add_counts=True, preview=False
+    )
+    assert result["counted"] == {"Cup": 1, "Coffee": 1} and result["examples"] == 2
+    assert engine.counts_total == {k: v + 1 for k, v in before.items()}
+    assert not events(engine, DRINK_EVENT)[1:]  # an old drink fires no drink event
+
+
+async def test_history_warns_when_the_wave_looks_like_another_profile(engine):
+    engine.import_profile({"watts": [900] * 20}, "Rinsing off", brewing=False)
+    history_engine(engine, [*HISTORY[:4], (100.0, 2.0)])
+    result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=2), brewing=True)
+    assert any("Cup" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "readings", "error"),
+    [
+        (START, START, HISTORY, "after the start"),
+        (START, START + timedelta(hours=3), HISTORY, "longer than"),
+        (START, START + timedelta(minutes=5), [(0.0, 2.0)], "No readings"),
+        (START, START + timedelta(minutes=5), [(0.0, 2.0), (60.0, 3.0)], "No wave"),
+    ],
+)
+async def test_history_says_what_is_wrong_with_the_range(engine, start, end, readings, error):
+    history_engine(engine, readings)
+    with pytest.raises(ValueError, match=error):
+        await engine.async_import_from_history("Cup", start, end, brewing=True, preview=False)
+
+
+async def test_readings_are_read_from_the_recorder_and_unusable_states_skipped():
+    from types import SimpleNamespace as State
+
+    entry = MagicMock()
+    entry.data, entry.options = {"power_entity": "sensor.p"}, {}
+    e = CoffeeEngine(MagicMock(), entry)
+    states = {
+        "sensor.p": [
+            State(last_updated_timestamp=1.0, state="5.5"),
+            State(last_updated_timestamp=2.0, state="unavailable"),
+        ]
+    }
+    with patch(f"{CoffeeEngine.__module__}.get_instance") as get_instance:
+        get_instance.return_value.async_add_executor_job = AsyncMock(return_value=states)
+        assert await e._async_readings("sensor.p", START, START + timedelta(minutes=1)) == [(1.0, 5.5)]

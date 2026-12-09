@@ -3,7 +3,7 @@
   "name": "Coffee Brew Detector",
   "codeowners": ["@calielc"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["recorder"],
   "documentation": "https://github.com/calielc/coffee-brew-detector",
   "integration_type": "device",
   "iot_class": "local_polling",

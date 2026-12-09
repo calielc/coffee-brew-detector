@@ -297,17 +297,20 @@ data:
 
 ## Sharing profiles
 
-**Export profile** returns a profile as data, and **Import profile** reads the same data
-back. Use it as a backup before deleting a profile, to copy profiles to a second coffee
-maker of the same model, or to share them with someone who has the same machine.
+**Export to file** returns a profile as data, and can write it to a file. **Import from
+file** and **Import from data** read the same data back. Use it as a backup before
+deleting a profile, to copy profiles to a second coffee maker of the same model, or to
+share them with someone who has the same machine.
 
 ```yaml
-action: coffee_brew_detector.export_profile
+action: coffee_brew_detector.export_to_file
 data:
   profile: Cup
+  file: coffee/cup.json   # optional; leave it out to only return the data
 ```
 
-returns:
+A relative `file` is inside the Home Assistant config folder. Another folder must be in
+`allowlist_external_dirs`. The action returns:
 
 ```yaml
 format: coffee_brew_detector.profile
@@ -331,10 +334,16 @@ examples:
     curve: [[0, 14.6], [0.5, 14.6], [1, 620.3], ...]
 ```
 
-Paste that under `profile_data` to import it:
+Import it from the file, or paste the data under `profile_data`:
 
 ```yaml
-action: coffee_brew_detector.import_profile
+action: coffee_brew_detector.import_from_file
+data:
+  file: coffee/cup.json
+```
+
+```yaml
+action: coffee_brew_detector.import_from_data
 data:
   profile_data:
     format: coffee_brew_detector.profile
@@ -343,10 +352,80 @@ data:
     # ...the rest of the exported data
 ```
 
+An existing profile gets the examples added, or replaced with `replace: true`. `profile`
+imports it under another name.
+
 Each example carries its curve, so an imported profile matches just as well as on the
 coffee maker it came from. Files exported without curves still import; those examples are
 compared on their summary features. Files from older versions (version 1, with `drink`,
 `counter` and `count`) still import. Counts are not part of a profile and are not exported.
+
+The older names `export_profile` and `import_profile` still work, with a warning in the log,
+and will be removed in a later release. Use `export_to_file` and `import_from_data`.
+
+### Adding a bare wave
+
+A file or `profile_data` does not need to be a whole profile. A single wave is enough: a
+`curve` (a list of `[seconds, watts]` points), several `curves`, or `watts` (a list of
+readings, with `interval` in seconds, default 0.5). The wave is cleaned the same way as a
+live one: the idle before and after is cut off and the time starts at 0.
+
+```yaml
+action: coffee_brew_detector.import_from_data
+data:
+  profile: Lungo
+  brewing: true            # needed for a new profile
+  counters:
+    Lungo: 1
+  profile_data:
+    watts: [12, 15, 640, 1290, 1300, 1280, 1250, 5]
+    interval: 2
+```
+
+`profile` is needed for a bare wave. `brewing`, `counters`, `min_power` and `settle_time`
+work as in `record_profile`: a new profile needs `brewing`; an existing profile keeps what
+it has for fields left out. Fields given here also win over the ones in exported data.
+
+### Adding a wave from history
+
+**Import from history** takes a wave from the recorder's history of the power sensor, for
+a drink that was never learned or was missed. Give the time range in which it happened (at
+most 2 hours, and within the days the recorder keeps, 10 by default):
+
+```yaml
+action: coffee_brew_detector.import_from_history
+data:
+  profile: Cup
+  start: "2026-12-08 09:05:30"   # Home Assistant's time zone
+  end: "2026-12-08 09:07:10"
+```
+
+By default it only previews and changes nothing. It returns the waves it found in the
+range, each with its duration, peak, seconds per power level, how near each profile is
+(1 or less matches) and the profile the detector would pick, plus a warning when that is
+not the profile given:
+
+```yaml
+found_waves: 1
+waves:
+  - wave_number: 1
+    started: "2026-12-08T09:05:41+01:00"
+    duration_s: 52.5
+    peak_w: 1834
+    scores: {Cup: 0.41, Espresso: 1.38}
+    detector_would_pick: Cup
+added: false
+```
+
+Run it again with `preview: false` to add the wave as an example. With `add_counts: true`
+the drink is also added to the profile's counters (no drink event is fired for it). When
+the range holds more than one wave, give `wave_number`. `entity_id` reads another power
+sensor than the coffee maker's.
+
+The recorder stores a reading only when the value changes, so the curve can be coarser
+than a live one. The readings are held until the next one and laid on the same 0.5 s grid
+as live detection. Where the wave is still in the wave log (`Recent profile` attributes),
+`import_from_data` with its curve is exact.
 
 ## Entities
 
@@ -377,8 +456,11 @@ one coffee maker.
 | `record_profile` | `profile`, `brewing` (required); `timeout`, `settle_time`, `min_power`, `counters` (optional) | Learn a profile from the next action, then stop by itself. Creates the profile and its counters when the name is new; adds an example otherwise. |
 | `update_profile` | `profile`; at least one of `brewing`, `counters`, `settle_time`, `min_power` | Change a profile without recording it again. Counters it no longer adds to keep their count. |
 | `cancel_record_profile` | | Stop a running profile recording without saving. |
-| `export_profile` | `profile` | Return a profile as data (see [Sharing profiles](#sharing-profiles)). |
-| `import_profile` | `profile_data`, `profile` (optional), `replace` (optional) | Add a profile from exported data. An existing profile gets the examples added, or replaced with `replace: true`. `profile` imports it under another name. |
+| `export_to_file` | `profile` (required); `file` (optional) | Return a profile as data, and write it to `file` when given (see [Sharing profiles](#sharing-profiles)). |
+| `import_from_data` | `profile_data` (required); `profile`, `brewing`, `counters`, `min_power`, `settle_time`, `replace` (optional) | Add a profile, or bare waves, given in the action. An existing profile gets the examples added, or replaced with `replace: true`. A new profile made from bare waves needs `brewing`. |
+| `import_from_file` | `file` (required); the same optional fields | The same, read from a JSON file. |
+| `import_from_history` | `profile`, `start`, `end` (required); `brewing`, `counters`, `min_power`, `settle_time`, `entity_id`, `wave_number`, `add_counts`, `replace`, `preview` (optional) | Take a wave from the recorder's history and add it as an example. Previews by default. |
+| `export_profile`, `import_profile` | | Old names of `export_to_file` and `import_from_data`, to be removed. |
 | `set_count` | `profile` (the counter's name), `count` (both required) | Set a counter's lifetime count, for example to correct a wrong count. Returns the previous and the new count. |
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counters that no other profile adds to. With `keep_counter: true` the counters and their counts stay. |
 | `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
