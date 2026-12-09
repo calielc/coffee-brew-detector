@@ -246,42 +246,6 @@
         }
       }
     },
-    "export_profile": {
-      "name": "Export profile",
-      "description": "Return a profile as data, to keep as a backup or to import on another coffee maker.",
-      "fields": {
-        "profile": {
-          "name": "Profile",
-          "description": "Profile to export."
-        },
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
-    "import_profile": {
-      "name": "Import profile",
-      "description": "Add a profile from data made by Export profile. An existing profile gets the examples added, or replaced.",
-      "fields": {
-        "profile_data": {
-          "name": "Profile data",
-          "description": "The data returned by Export profile."
-        },
-        "profile": {
-          "name": "Profile name",
-          "description": "Import under this name instead of the exported one."
-        },
-        "replace": {
-          "name": "Replace examples",
-          "description": "Replace the examples of an existing profile instead of adding to them."
-        },
-        "config_entry_id": {
-          "name": "Coffee maker",
-          "description": "Needed only with more than one coffee maker."
-        }
-      }
-    },
     "mark_done": {
       "name": "Mark done",
       "description": "A maintenance task was done: the water filter was replaced, or the machine was descaled. Sets its last done date, and the due date follows from its interval.",
@@ -323,6 +287,214 @@
         "min_power": {
           "name": "Minimum power",
           "description": "A wave must peak at least this high to be learned, and later to count as this profile. Leave empty to use half the smallest peak of the profile's examples."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "export_to_file": {
+      "name": "Export to file",
+      "description": "Return a profile as data, and write it to a file when a file is given. Import it again with Import from file or Import from data.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile to export."
+        },
+        "file": {
+          "name": "File",
+          "description": "Where to write the JSON, for example coffee/cup.json. A relative path is inside the config folder; other folders must be in allowlist_external_dirs. Leave empty to only return the data."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "import_from_data": {
+      "name": "Import from data",
+      "description": "Add a profile or bare waves given in the action. An existing profile gets the examples added, or replaced.",
+      "fields": {
+        "profile_data": {
+          "name": "Profile data",
+          "description": "Exported profile data (from Export to file), or bare waves: curve (a list of [seconds, watts]), curves (several of those) or watts (a list of readings, with interval in seconds, default 0.5)."
+        },
+        "profile": {
+          "name": "Profile name",
+          "description": "The profile to add to, or a new name. Needed for bare waves; for exported data it replaces the exported name."
+        },
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event. Needed for a new profile; an existing profile keeps its setting."
+        },
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso. Leave empty to keep the profile's counters (a new profile: its own counter, +1)."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "The idle time that ends a wave, in seconds. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "replace": {
+          "name": "Replace examples",
+          "description": "Replace the examples of an existing profile instead of adding to them."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "import_from_file": {
+      "name": "Import from file",
+      "description": "Add a profile or bare waves from a JSON file, for example one made by Export to file. An existing profile gets the examples added, or replaced.",
+      "fields": {
+        "file": {
+          "name": "File",
+          "description": "The JSON file, for example coffee/cup.json. A relative path is inside the config folder; other folders must be in allowlist_external_dirs. It holds exported profile data, or bare waves (curve, curves or watts)."
+        },
+        "profile": {
+          "name": "Profile name",
+          "description": "The profile to add to, or a new name. Needed for bare waves; for exported data it replaces the exported name."
+        },
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event. Needed for a new profile; an existing profile keeps its setting."
+        },
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso. Leave empty to keep the profile's counters (a new profile: its own counter, +1)."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "The idle time that ends a wave, in seconds. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "replace": {
+          "name": "Replace examples",
+          "description": "Replace the examples of an existing profile instead of adding to them."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "import_from_history": {
+      "name": "Import from history",
+      "description": "Take a wave from the recorder's history of the power sensor and add it as an example of a profile, for example for a drink that was never learned or counted. The range must be at most 2 hours, and within the days the recorder keeps. By default it only previews: it shows the waves it found and how near each profile is, and changes nothing.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "The profile to add to, or a new name."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the range, in Home Assistant's time zone."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the range."
+        },
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event. Needed for a new profile; an existing profile keeps its setting."
+        },
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso. Leave empty to keep the profile's counters (a new profile: its own counter, +1)."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "The idle time that ends a wave, in seconds. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "entity_id": {
+          "name": "Power sensor",
+          "description": "The sensor to read. Leave empty for the coffee maker's power sensor."
+        },
+        "wave_number": {
+          "name": "Wave number",
+          "description": "Which wave to take, when the range holds more than one (see the preview)."
+        },
+        "add_counts": {
+          "name": "Add to counters",
+          "description": "Also add this drink to the profile's counters, for a drink that was missed."
+        },
+        "replace": {
+          "name": "Replace examples",
+          "description": "Replace the examples of an existing profile instead of adding to them."
+        },
+        "preview": {
+          "name": "Preview only",
+          "description": "Only show what was found. Turn off to add the wave."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "export_profile": {
+      "name": "Export profile (old name)",
+      "description": "Old name of Export to file. It still works, and will be removed.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile to export."
+        },
+        "file": {
+          "name": "File",
+          "description": "Where to write the JSON, for example coffee/cup.json. A relative path is inside the config folder; other folders must be in allowlist_external_dirs. Leave empty to only return the data."
+        },
+        "config_entry_id": {
+          "name": "Coffee maker",
+          "description": "Needed only with more than one coffee maker."
+        }
+      }
+    },
+    "import_profile": {
+      "name": "Import profile (old name)",
+      "description": "Old name of Import from data. It still works, and will be removed.",
+      "fields": {
+        "profile_data": {
+          "name": "Profile data",
+          "description": "Exported profile data (from Export to file), or bare waves: curve (a list of [seconds, watts]), curves (several of those) or watts (a list of readings, with interval in seconds, default 0.5)."
+        },
+        "profile": {
+          "name": "Profile name",
+          "description": "The profile to add to, or a new name. Needed for bare waves; for exported data it replaces the exported name."
+        },
+        "brewing": {
+          "name": "Brewing",
+          "description": "The action makes a drink: it turns the Brewing sensor on and fires the drink event. Needed for a new profile; an existing profile keeps its setting."
+        },
+        "counters": {
+          "name": "Counters",
+          "description": "What one wave of this profile adds, per counter, for example Espresso: 2 for a double espresso. Leave empty to keep the profile's counters (a new profile: its own counter, +1)."
+        },
+        "min_power": {
+          "name": "Minimum power",
+          "description": "A wave must peak at least this high. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "settle_time": {
+          "name": "Settle time",
+          "description": "The idle time that ends a wave, in seconds. Saved with the profile. Leave empty to keep the profile's setting."
+        },
+        "replace": {
+          "name": "Replace examples",
+          "description": "Replace the examples of an existing profile instead of adding to them."
         },
         "config_entry_id": {
           "name": "Coffee maker",

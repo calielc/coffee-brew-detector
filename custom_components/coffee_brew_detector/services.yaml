@@ -95,11 +95,184 @@ set_count:
       selector:
         config_entry:
           integration: coffee_brew_detector
+export_to_file:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    file:
+      example: coffee/cup.json
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+import_from_data:
+  fields:
+    profile_data:
+      required: true
+      selector:
+        object:
+    profile:
+      example: Cup (kitchen)
+      selector:
+        text:
+    brewing:
+      selector:
+        boolean:
+    counters:
+      example: '{"Cup": 1}'
+      selector:
+        object:
+    min_power:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
+    settle_time:
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    replace:
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+import_from_file:
+  fields:
+    file:
+      required: true
+      example: coffee/cup.json
+      selector:
+        text:
+    profile:
+      example: Cup (kitchen)
+      selector:
+        text:
+    brewing:
+      selector:
+        boolean:
+    counters:
+      example: '{"Cup": 1}'
+      selector:
+        object:
+    min_power:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
+    settle_time:
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    replace:
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
+import_from_history:
+  fields:
+    profile:
+      required: true
+      example: Cup
+      selector:
+        text:
+    start:
+      required: true
+      example: "2026-12-08 09:05:30"
+      selector:
+        datetime:
+    end:
+      required: true
+      example: "2026-12-08 09:07:10"
+      selector:
+        datetime:
+    brewing:
+      selector:
+        boolean:
+    counters:
+      example: '{"Cup": 1}'
+      selector:
+        object:
+    min_power:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
+    settle_time:
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    entity_id:
+      selector:
+        entity:
+          domain: sensor
+          device_class: power
+    wave_number:
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+    add_counts:
+      default: false
+      selector:
+        boolean:
+    replace:
+      default: false
+      selector:
+        boolean:
+    preview:
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: coffee_brew_detector
 export_profile:
   fields:
     profile:
       required: true
       example: Cup
+      selector:
+        text:
+    file:
+      example: coffee/cup.json
       selector:
         text:
     config_entry_id:
@@ -116,6 +289,30 @@ import_profile:
       example: Cup (kitchen)
       selector:
         text:
+    brewing:
+      selector:
+        boolean:
+    counters:
+      example: '{"Cup": 1}'
+      selector:
+        object:
+    min_power:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          unit_of_measurement: W
+          mode: box
+    settle_time:
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
     replace:
       default: false
       selector:

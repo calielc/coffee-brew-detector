@@ -10,6 +10,8 @@ import logging
 import time
 
 import aiohttp
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.history import state_changes_during_period
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -30,6 +32,7 @@ from .const import (
     WAVE_LOG_SIZE,
 )
 from .detector import (
+    EXPORT_FORMAT,
     SINCE_PREV_CAP_S,
     START_W,
     SURE_STREAK,
@@ -48,6 +51,7 @@ from .detector import (
     snapshot_profiles,
     start_threshold,
 )
+from .history import MAX_RANGE_S, bare_waves, describe, example_of, idle_level, waves_from_readings
 from .maintenance import Task, load_tasks
 from .phases import PhaseModel, build_model
 
@@ -479,8 +483,8 @@ class CoffeeEngine:
         self._save()
         self._notify()
 
-    def _count(self, wave: Wave, name: str) -> None:
-        """Add a wave of profile `name` to each of its counters."""
+    def _bump_counters(self, name: str) -> dict[str, int]:
+        """Add one run of profile `name` to each of its counters. Returns what was added per counter."""
         p = self.profiles.get(name)
         amounts = p.amounts if p else {name: 1}
         for counter, amount in amounts.items():
@@ -489,6 +493,11 @@ class CoffeeEngine:
             if new_counter:
                 for cb in list(self._profile_listeners):
                     cb(counter)
+        return amounts
+
+    def _count(self, wave: Wave, name: str) -> None:
+        """Add a wave of profile `name` to each of its counters."""
+        amounts = self._bump_counters(name)
         wave.counted = ", ".join(amounts)
         if is_drink(wave, self.profiles):
             drinks = drink_counters(self.profiles)
@@ -543,12 +552,80 @@ class CoffeeEngine:
         p = self.profiles.get(profile)
         return export_profile(p) if p else None
 
-    def import_profile(self, data: object, name: str | None = None, replace: bool = False) -> dict:
-        """Add an exported profile. An existing profile gets the examples added, or replaced.
+    def import_profile(
+        self,
+        data: object,
+        name: str | None = None,
+        replace: bool = False,
+        *,
+        brewing: bool | None = None,
+        counters: dict[str, int] | None = None,
+        min_power_w: float | None = None,
+        settle_s: float | None = None,
+    ) -> dict:
+        """Add an exported profile, or bare waves. An existing profile gets the examples added, or replaced.
 
-        Raises ValueError when the data is not a valid exported profile.
+        Bare waves ({"curve": ...}, {"curves": ...} or {"watts": ...}) need a name, and
+        a new profile also needs brewing. Fields given here win over the exported data;
+        an existing profile keeps what it has for fields left out.
+        Raises ValueError when the data is not valid.
         """
-        incoming = import_profile_data(data, name)
+        if isinstance(data, dict) and data.get("format") == EXPORT_FORMAT:
+            incoming = import_profile_data(data, name)
+            if brewing is not None:
+                incoming.brewing = brewing
+            if counters is not None:
+                incoming.counters = {} if counters == {incoming.name: 1} else dict(counters)
+            if min_power_w is not None:
+                incoming.min_power_w = min_power_w
+            if settle_s is not None:
+                incoming.settle_s = settle_s
+        elif isinstance(data, dict) and any(key in data for key in ("curve", "curves", "watts")):
+            waves = bare_waves(data, self.detector.start_w, self._quiet_s(settle_s))
+            incoming = self._with_waves(name, waves, brewing, counters, min_power_w, settle_s, floor=min_power_w)
+        else:
+            raise ValueError(
+                f"Not an exported profile (format must be {EXPORT_FORMAT}) and not a wave (curve, curves or watts)"
+            )
+        return self._merge_profile(incoming, replace)
+
+    def _quiet_s(self, settle_s: float | None) -> float:
+        return max(quiet_seconds(self.profiles), settle_s or 0.0)
+
+    def _with_waves(
+        self,
+        name: str | None,
+        waves: list[Wave],
+        brewing: bool | None,
+        counters: dict[str, int] | None,
+        min_power_w: float | None,
+        settle_s: float | None,
+        floor: float | None = None,
+    ) -> Profile:
+        """A profile made of waves, with its settings from the arguments or, for an existing profile, from itself."""
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("Give a profile name for these waves")
+        floor = floor if floor is not None else getattr(self.profiles.get(name), "min_power_w", None)
+        if floor is not None and any(w.features["peak_w"] < floor for w in waves):
+            raise ValueError(f"A wave peaks below the minimum power of {floor:g} W")
+        have = self.profiles.get(name)
+        if brewing is None and have is None:
+            raise ValueError("A new profile needs brewing: say whether the action makes a drink")
+        if counters is None:
+            counters = dict(have.counters) if have else {}
+        elif counters == {name: 1}:
+            counters = {}
+        return Profile(
+            name=name,
+            brewing=have.brewing if brewing is None else brewing,
+            examples=[example_of(w) for w in waves],
+            min_power_w=min_power_w,
+            settle_s=settle_s,
+            counters=counters,
+        )
+
+    def _merge_profile(self, incoming: Profile, replace: bool) -> dict:
         p = self.profiles.get(incoming.name)
         created = p is None
         if created:
@@ -569,6 +646,101 @@ class CoffeeEngine:
             "created": created,
             "examples": len(self.profiles[incoming.name].examples),
         }
+
+    async def async_import_from_history(
+        self,
+        name: str,
+        start: datetime,
+        end: datetime,
+        *,
+        entity_id: str | None = None,
+        brewing: bool | None = None,
+        counters: dict[str, int] | None = None,
+        min_power_w: float | None = None,
+        settle_s: float | None = None,
+        wave_number: int | None = None,
+        add_counts: bool = False,
+        replace: bool = False,
+        preview: bool = True,
+    ) -> dict:
+        """Take a wave from the recorder's history of the power sensor and add it as an example.
+
+        With preview nothing changes: the waves found in the range are described, with how
+        near each profile is. Raises ValueError when no wave, or not exactly one, is chosen.
+        """
+        if not start < end:
+            raise ValueError("The end must be after the start")
+        if (end - start).total_seconds() > MAX_RANGE_S:
+            raise ValueError(f"The range is longer than {MAX_RANGE_S / 3600:g} hours; narrow it down to the wave")
+        entity = entity_id or self.power_entity
+        readings = await self._async_readings(entity, start, end)
+        if len(readings) < 2:
+            raise ValueError(f"No readings of {entity} between {start} and {end}: is it in the recorder history?")
+        have = self.profiles.get(name)
+        floor = min_power_w if min_power_w is not None else getattr(have, "min_power_w", None)
+        idle_w = await self.hass.async_add_executor_job(idle_level, readings)
+        start_w = start_threshold(idle_w) if idle_w is not None else self.detector.start_w
+        waves = await self.hass.async_add_executor_job(waves_from_readings, readings, start_w, self._quiet_s(settle_s))
+        found = [w for w in waves if floor is None or w.features["peak_w"] >= floor]
+        profiles, model = dict(self.profiles), self.phase_model
+        described = []
+        for number, wave in enumerate(found, start=1):
+            info = await self.hass.async_add_executor_job(describe, wave, profiles, start_w, model)
+            started = dt_util.as_local(dt_util.utc_from_timestamp(wave.started)).isoformat()
+            described.append({"wave_number": number, "started": started, **info})
+        result: dict = {
+            "entity_id": entity,
+            "readings": len(readings),
+            "start_level_w": start_w,
+            "idle_level_w": idle_w,  # the noise before and after the wave in the range; None: the usual level was used
+            "found_waves": len(found),
+            "waves": described,
+        }
+        chosen = self._choose_wave(found, wave_number, preview)
+        if chosen is not None:
+            info = described[found.index(chosen)]
+            warnings = []
+            if info["detector_would_pick"] != name:
+                warnings.append(f"The detector would pick {info['detector_would_pick']}, not {name}: check the range.")
+            if len(readings) < 0.5 * info["duration_s"]:
+                warnings.append("The history has few readings for this wave: the curve is coarser than a live one.")
+            result["warnings"] = warnings
+        if preview or chosen is None:
+            return result | {"added": False}
+        incoming = self._with_waves(name, [chosen], brewing, counters, min_power_w, settle_s)
+        merged = self._merge_profile(incoming, replace)
+        added = self._bump_counters(name) if add_counts else {}
+        if added:
+            self._save()
+            self._notify()
+        return result | {"added": True, **merged, "counted": added}
+
+    @staticmethod
+    def _choose_wave(found: list[Wave], wave_number: int | None, preview: bool) -> Wave | None:
+        if wave_number is not None:
+            if not 1 <= wave_number <= len(found):
+                raise ValueError(f"wave_number {wave_number}: the range holds {len(found)} wave(s)")
+            return found[wave_number - 1]
+        if len(found) == 1:
+            return found[0]
+        if preview:
+            return None
+        if not found:
+            raise ValueError("No wave in this range: it never rose above the start level (try a wider range)")
+        raise ValueError(f"The range holds {len(found)} waves: give wave_number (see preview) or narrow the range")
+
+    async def _async_readings(self, entity_id: str, start: datetime, end: datetime) -> list[tuple[float, float]]:
+        """(unix seconds, watts) of the entity's recorded states, from the state at `start` on."""
+        states = await get_instance(self.hass).async_add_executor_job(
+            state_changes_during_period, self.hass, start, end, entity_id, True, False, None, True
+        )
+        out = []
+        for state in states.get(entity_id, []):
+            try:
+                out.append((state.last_updated_timestamp, float(state.state)))
+            except (TypeError, ValueError):
+                continue  # unavailable, unknown
+        return out
 
     def update_profile(
         self,

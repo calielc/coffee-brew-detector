@@ -470,7 +470,7 @@ def _optional_number(data: dict, key: str) -> float | None:
     return float(value)
 
 
-def _curve(value: object) -> list[list[float]]:
+def clean_curve(value: object) -> list[list[float]]:
     """A valid [[seconds, watts], ...] curve, or ValueError."""
     ok = isinstance(value, list) and len(value) >= 2
     points = []
@@ -508,7 +508,7 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
             raise ValueError("Each example needs at least peak_w")
         item: dict = {k: float(v) for k, v in ex.items() if isinstance(v, int | float) and not isinstance(v, bool)}
         if "curve" in ex:
-            item["curve"] = _curve(ex["curve"])
+            item["curve"] = clean_curve(ex["curve"])
         clean.append(item)
     counters = counters_from(name, data)
     if counters == {name: 1}:

@@ -112,6 +112,18 @@
     },
     "update_profile": {
       "service": "mdi:pencil-outline"
+    },
+    "export_to_file": {
+      "service": "mdi:export"
+    },
+    "import_from_data": {
+      "service": "mdi:import"
+    },
+    "import_from_file": {
+      "service": "mdi:file-import-outline"
+    },
+    "import_from_history": {
+      "service": "mdi:history"
     }
   }
 }
