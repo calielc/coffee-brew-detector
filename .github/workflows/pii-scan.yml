@@ -15,7 +15,7 @@ jobs:
     name: pii
     runs-on: ubuntu-latest
     env:
-      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_VERSION: 8.30.1
       # The personal literals, as Gitleaks [[rules]] blocks. Empty on PRs from forks, which get no secrets.
       PII_RULES: ${{ secrets.PII_GITLEAKS_RULES }}
     steps:
