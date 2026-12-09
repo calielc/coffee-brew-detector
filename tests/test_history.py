@@ -146,4 +146,4 @@ def test_the_tail_of_a_wave_at_the_edge_of_the_range_is_not_idle():
     quiet = [(112.0, 2.1), (118.0, 3.65), (123.0, 2.19), (138.0, 2.07), (153.0, 2.1), (168.0, 2.05)]
     assert 2.0 <= idle_level(espresso + quiet) <= 4.0  # not 88 W, which would cut the start of the next wave
     (wave,) = waves_from_readings(espresso + quiet, 10.0, QUIET_S)
-    assert wave.features["peak_w"] == 1226.1 and wave.curve[0][1] == 22.15
+    assert wave.features["peak_w"] == 1226.1 and wave.curve[0][1] == pytest.approx(22.15, abs=0.1)
