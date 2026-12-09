@@ -51,7 +51,7 @@ from .detector import (
     snapshot_profiles,
     start_threshold,
 )
-from .history import MAX_RANGE_S, bare_waves, describe, example_of, waves_from_readings
+from .history import MAX_RANGE_S, bare_waves, describe, example_of, idle_level, waves_from_readings
 from .maintenance import Task, load_tasks
 from .phases import PhaseModel, build_model
 
@@ -678,17 +678,24 @@ class CoffeeEngine:
             raise ValueError(f"No readings of {entity} between {start} and {end}: is it in the recorder history?")
         have = self.profiles.get(name)
         floor = min_power_w if min_power_w is not None else getattr(have, "min_power_w", None)
-        waves = await self.hass.async_add_executor_job(
-            waves_from_readings, readings, self.detector.start_w, self._quiet_s(settle_s)
-        )
+        idle_w = await self.hass.async_add_executor_job(idle_level, readings)
+        start_w = start_threshold(idle_w) if idle_w is not None else self.detector.start_w
+        waves = await self.hass.async_add_executor_job(waves_from_readings, readings, start_w, self._quiet_s(settle_s))
         found = [w for w in waves if floor is None or w.features["peak_w"] >= floor]
         profiles, model = dict(self.profiles), self.phase_model
         described = []
         for number, wave in enumerate(found, start=1):
-            info = await self.hass.async_add_executor_job(describe, wave, profiles, self.detector.start_w, model)
+            info = await self.hass.async_add_executor_job(describe, wave, profiles, start_w, model)
             started = dt_util.as_local(dt_util.utc_from_timestamp(wave.started)).isoformat()
             described.append({"wave_number": number, "started": started, **info})
-        result: dict = {"entity_id": entity, "readings": len(readings), "found_waves": len(found), "waves": described}
+        result: dict = {
+            "entity_id": entity,
+            "readings": len(readings),
+            "start_level_w": start_w,
+            "idle_level_w": idle_w,  # the noise before and after the wave in the range; None: the usual level was used
+            "found_waves": len(found),
+            "waves": described,
+        }
         chosen = self._choose_wave(found, wave_number, preview)
         if chosen is not None:
             info = described[found.index(chosen)]

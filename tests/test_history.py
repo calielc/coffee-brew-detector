@@ -106,3 +106,33 @@ def test_a_real_wave_from_coarse_history_still_matches_its_profile():
     info = describe(wave, {"Cup": cup}, START_W, None)
     assert info["scores"]["Cup"] <= 1.0
     assert info["detector_would_pick"] == "Cup"
+
+
+NOISY = [(0.0, 12.0), (4.0, 9.0), (8.0, 12.0), (10.0, 900.0), (30.0, 12.0), (34.0, 9.0), (40.0, 11.0), (100.0, 11.0)]
+
+
+def test_the_idle_level_is_the_noise_before_and_after_the_wave():
+    from history import idle_level
+
+    assert idle_level(NOISY) == 12.0
+
+
+@pytest.mark.parametrize(
+    "readings",
+    [
+        [(0.0, 12.0), (10.0, 9.0)],  # only noise: says nothing about idle
+        [(0.0, 900.0), (20.0, 900.0), (21.0, 5.0)],  # no quiet at the start, one second at the end
+        [(0.0, 2.0)],
+    ],
+)
+def test_no_idle_level_without_a_wave_and_some_quiet_around_it(readings):
+    from history import idle_level
+
+    assert idle_level(readings) is None
+
+
+def test_noise_above_the_usual_start_level_does_not_stretch_the_wave():
+    # at the usual 10 W the 12 W noise would count as part of the wave
+    assert waves_from_readings(NOISY, 10.0, QUIET_S)[0].features["duration_s"] > 25
+    (wave,) = waves_from_readings(NOISY, 15.0, QUIET_S)
+    assert wave.features["duration_s"] == 19.5

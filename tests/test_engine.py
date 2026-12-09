@@ -770,3 +770,27 @@ async def test_readings_are_read_from_the_recorder_and_unusable_states_skipped()
     with patch(f"{CoffeeEngine.__module__}.get_instance") as get_instance:
         get_instance.return_value.async_add_executor_job = AsyncMock(return_value=states)
         assert await e._async_readings("sensor.p", START, START + timedelta(minutes=1)) == [(1.0, 5.5)]
+
+
+async def test_history_takes_the_start_level_from_the_noise_around_the_wave(engine):
+    noisy = [
+        (0.0, 12.0),
+        (4.0, 9.0),
+        (8.0, 12.0),
+        (10.0, 900.0),
+        (30.0, 12.0),
+        (34.0, 9.0),
+        (40.0, 11.0),
+        (100.0, 11.0),
+    ]
+    history_engine(engine, noisy)
+    assert engine.detector.start_w == 10.0
+    result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=2), brewing=True)
+    assert result["idle_level_w"] == 12.0 and result["start_level_w"] == 15.0
+    assert result["waves"][0]["duration_s"] == 19.5
+
+
+async def test_history_keeps_the_usual_start_level_without_quiet_edges(engine):
+    history_engine(engine, [(0.0, 900.0), (20.0, 900.0), (21.0, 2.0)])
+    result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=2), brewing=True)
+    assert result["idle_level_w"] is None and result["start_level_w"] == engine.detector.start_w

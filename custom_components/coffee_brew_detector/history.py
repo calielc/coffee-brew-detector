@@ -38,6 +38,9 @@ except ImportError:  # loaded as a plain module by the tests and tools/
 GRID_S = 0.5  # same step as the live polling
 MAX_RANGE_S = 7200.0  # history is read for at most this long at once
 DEFAULT_INTERVAL_S = 0.5  # seconds between the values of a plain list of watts
+IDLE_EDGE_FRACTION = 0.05  # the quiet readings at the edges of a range are those below this share of its peak
+MIN_EDGE_S = 3.0  # ...and the idle level is only taken from them when they last at least this long
+MIN_PEAK_FOR_IDLE_W = 100.0  # ...and the range has a real wave (a range of only noise says nothing about idle)
 
 
 def on_grid(readings: list[tuple[float, float]], start: float, end: float, step: float = GRID_S):
@@ -54,6 +57,34 @@ def on_grid(readings: list[tuple[float, float]], start: float, end: float, step:
             out.append((t, watts))
         t += step
     return out
+
+
+def idle_level(readings: list[tuple[float, float]], step: float = GRID_S) -> float | None:
+    """The highest quiet reading at the start and end of a range: the noise level of the idle machine.
+
+    Quiet = below IDLE_EDGE_FRACTION of the range's peak. None when the range has no real
+    wave, or less than MIN_EDGE_S of quiet at its edges, so the caller keeps its own level.
+    """
+    clean = sorted((t, w) for t, w in readings if math.isfinite(t) and math.isfinite(w) and w >= 0)
+    if len(clean) < 2:
+        return None
+    grid = on_grid(clean, clean[0][0], clean[-1][0], step)
+    top = max(w for _, w in grid)
+    if top < MIN_PEAK_FOR_IDLE_W:
+        return None
+    limit = IDLE_EDGE_FRACTION * top
+    lead, trail = [], []
+    for _, w in grid:
+        if w >= limit:
+            break
+        lead.append(w)
+    for _, w in reversed(grid):
+        if w >= limit:
+            break
+        trail.append(w)
+    if (len(lead) + len(trail)) * step < MIN_EDGE_S:
+        return None
+    return max(lead + trail)
 
 
 def waves_from_readings(
