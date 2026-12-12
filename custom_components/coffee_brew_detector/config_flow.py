@@ -8,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
-import aiohttp
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
@@ -33,7 +32,7 @@ from .const import (
     DEFAULT_POLL_SECONDS,
     DOMAIN,
 )
-from .engine import DEFAULT_TIMEOUT_S, read_plug
+from .engine import DEFAULT_TIMEOUT_S, PLUG_ERRORS, read_plug
 
 
 def detect_plug_host(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -64,7 +63,7 @@ def _poll_schema(host: str | None, seconds: int) -> vol.Schema:
 async def _plug_ok(hass: HomeAssistant, host: str) -> bool:
     try:
         await read_plug(async_get_clientsession(hass), host)
-    except (aiohttp.ClientError, KeyError, ValueError, TimeoutError):
+    except PLUG_ERRORS:
         return False
     return True
 

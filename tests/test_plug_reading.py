@@ -56,7 +56,15 @@ async def test_a_gen1_plug_answers_on_the_meter_address():
 
 @pytest.mark.parametrize(
     "first",
-    [_Response(404), aiohttp.ClientError(), TimeoutError(), _Response(200, {"other": 1}), _Response(200, None)],
+    [
+        _Response(404),
+        aiohttp.ClientError(),
+        TimeoutError(),
+        _Response(200, {"other": 1}),
+        _Response(200, None),
+        _Response(200, {"power": None}),
+        _Response(200, {"power": float("nan")}),
+    ],
 )
 async def test_a_gen2_plug_is_asked_when_the_meter_address_gives_nothing(first):
     session = _session(first, _Response(200, {"apower": 7.25}))
@@ -195,3 +203,19 @@ def test_listeners_can_be_removed(engine):
         remove()
     engine._notify()
     cb.assert_not_called()
+
+
+@pytest.mark.parametrize("body", [{"apower": None}, {"apower": float("inf")}, {"apower": "text"}])
+async def test_a_reading_that_is_not_a_number_is_an_error_not_a_value(body):
+    session = _session(_Response(404), _Response(200, body))
+    with pytest.raises((TypeError, ValueError)):
+        await read_plug(session, "10.0.0.9")
+
+
+async def test_a_poll_with_a_null_power_counts_as_a_failure(engine):
+    with (
+        patch(f"{ENGINE}.read_plug", AsyncMock(side_effect=TypeError("null"))),
+        patch(f"{ENGINE}.async_get_clientsession"),
+    ):
+        await engine._async_poll(datetime.now(UTC))
+    assert engine._poll_failures == 1 and not engine._busy

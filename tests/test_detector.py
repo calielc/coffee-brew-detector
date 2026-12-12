@@ -267,7 +267,18 @@ def test_export_import_keeps_curves():
     assert import_profile_data(export_profile(p)) == p
 
 
-@pytest.mark.parametrize("bad", [[[0, 1]], [[0, 1], [1]], [[1, 5], [0, 5]], "x", [[0, True], [1, 2]]])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [[0, 1]],
+        [[0, 1], [1]],
+        [[1, 5], [0, 5]],
+        "x",
+        [[0, True], [1, 2]],
+        [[0, math.nan], [1, 2]],
+        [[0, 1], [math.inf, 2]],
+    ],
+)
 def test_import_rejects_bad_curves(bad):
     data = {"format": EXPORT_FORMAT, "version": 1, "name": "x", "examples": [{"peak_w": 1, "curve": bad}]}
     with pytest.raises(ValueError, match="curve"):
@@ -484,3 +495,23 @@ def test_drink_counters_are_the_ones_a_brewing_profile_adds_to_alone():
 def test_profiles_stored_by_this_version_load_back():
     for p in (Profile("Cup", True), Profile("Power up + cup", True, counters={"Power up": 1, "Cup": 1})):
         assert profile_from_stored(p.name, p.as_dict()) == p
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_import_rejects_numbers_that_storage_cannot_keep(value):
+    base = {"format": EXPORT_FORMAT, "version": 1, "name": "x"}
+    with pytest.raises(ValueError, match="NaN or Infinity"):
+        import_profile_data({**base, "examples": [{"peak_w": value}]})
+    with pytest.raises(ValueError, match="NaN or Infinity"):
+        import_profile_data({**base, "examples": [{"peak_w": 1, "energy_wh": value}]})
+    with pytest.raises(ValueError, match="settle_s"):
+        import_profile_data({**base, "examples": [{"peak_w": 1}], "settle_s": value})
+
+
+def test_stored_examples_damaged_by_an_old_import_are_dropped_when_loading():
+    good = {"peak_w": 900.0, "curve": [[0.0, 10.0], [1.0, 900.0]]}
+    stored = {
+        "brewing": True,
+        "examples": [good, {"peak_w": None}, {"peak_w": 5.0, "curve": [[0.0, None], [1.0, 2.0]]}, "x", {"curve": []}],
+    }
+    assert profile_from_stored("Cup", stored).examples == [good]

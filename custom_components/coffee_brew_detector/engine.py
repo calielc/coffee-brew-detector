@@ -73,18 +73,29 @@ PHASE_WAITING_FOR_WAVE = "waiting_for_wave"
 PHASE_RECORDING = "recording"
 
 
+PLUG_ERRORS = (aiohttp.ClientError, KeyError, TypeError, ValueError, TimeoutError)  # what read_plug can raise
+
+
+def _watts(value: object) -> float:
+    """A plug's reading as a number; ValueError for null, NaN or Infinity."""
+    watts = float(value)  # TypeError for null, ValueError for text
+    if not math.isfinite(watts):
+        raise ValueError(f"The plug reported {value}")
+    return watts
+
+
 async def read_plug(session: aiohttp.ClientSession, host: str) -> float:
     """Read watts straight from a Shelly plug (gen 1 or gen 2+)."""
     timeout = aiohttp.ClientTimeout(total=2)
     try:
         async with session.get(f"http://{host}/meter/0", timeout=timeout) as resp:
             if resp.status == 200:
-                return float((await resp.json(content_type=None))["power"])
-    except (aiohttp.ClientError, KeyError, ValueError, TimeoutError):
+                return _watts((await resp.json(content_type=None))["power"])
+    except PLUG_ERRORS:
         pass
     async with session.get(f"http://{host}/rpc/Switch.GetStatus?id=0", timeout=timeout) as resp:
         resp.raise_for_status()
-        return float((await resp.json(content_type=None))["apower"])
+        return _watts((await resp.json(content_type=None))["apower"])
 
 
 @dataclass
@@ -218,7 +229,7 @@ class CoffeeEngine:
         self._busy = True
         try:
             watts = await read_plug(async_get_clientsession(self.hass), self.plug_host)
-        except (aiohttp.ClientError, KeyError, ValueError, TimeoutError) as err:
+        except PLUG_ERRORS as err:
             self._poll_failures += 1
             if self._poll_failures == 10:
                 _LOGGER.warning("Plug %s not answering (%s); using %s", self.plug_host, err, self.power_entity)

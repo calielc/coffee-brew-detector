@@ -435,12 +435,26 @@ def clean_counters(counters: object) -> dict[str, int]:
     return clean
 
 
+def _stored_example_ok(example: object) -> bool:
+    """False for an example damaged by an old import: storage wrote its NaN or Infinity as null."""
+    if not isinstance(example, dict):
+        return False
+    curve = example.get("curve")
+    if curve is not None and not (
+        isinstance(curve, list) and all(isinstance(p, list | tuple) and all(_is_number(x) for x in p) for p in curve)
+    ):
+        return False
+    return all(_is_number(v) for k, v in example.items() if k != "curve" and v is not None) and _is_number(
+        example.get("peak_w")
+    )
+
+
 def profile_from_stored(name: str, data: dict) -> Profile:
     """A profile from the integration's storage, also when saved by an older version."""
     return Profile(
         name=name,
         brewing=bool(data.get("brewing", data.get("drink", False))),
-        examples=data.get("examples", []),
+        examples=[ex for ex in data.get("examples", []) if _stored_example_ok(ex)],
         min_power_w=data.get("min_power_w"),
         settle_s=data.get("settle_s"),
         counters={} if data.get("counters") == {} else counters_from(name, data),  # {} = its own counter
@@ -461,11 +475,16 @@ def export_profile(p: Profile) -> dict:
     }
 
 
+def _is_number(value: object) -> bool:
+    """A real number: not a bool, and not NaN or Infinity (storage would turn those into null)."""
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _optional_number(data: dict, key: str) -> float | None:
     value = data.get(key)
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+    if not _is_number(value) or value < 0:
         raise ValueError(f"{key} must be a number of 0 or more")
     return float(value)
 
@@ -475,16 +494,12 @@ def clean_curve(value: object) -> list[list[float]]:
     ok = isinstance(value, list) and len(value) >= 2
     points = []
     for point in value if ok else []:
-        if (
-            not isinstance(point, list | tuple)
-            or len(point) != 2
-            or not all(isinstance(x, int | float) and not isinstance(x, bool) for x in point)
-        ):
+        if not isinstance(point, list | tuple) or len(point) != 2 or not all(_is_number(x) for x in point):
             ok = False
             break
         points.append([float(point[0]), float(point[1])])
     if not ok or any(b[0] < a[0] for a, b in pairwise(points)):
-        raise ValueError("A curve must be a list of at least 2 [seconds, watts] pairs in time order")
+        raise ValueError("A curve must be a list of at least 2 [seconds, watts] pairs of numbers in time order")
     return points
 
 
@@ -506,7 +521,9 @@ def import_profile_data(data: object, name: str | None = None) -> Profile:
     for ex in examples:
         if not isinstance(ex, dict) or not isinstance(ex.get("peak_w"), int | float):
             raise ValueError("Each example needs at least peak_w")
-        item: dict = {k: float(v) for k, v in ex.items() if isinstance(v, int | float) and not isinstance(v, bool)}
+        if any(isinstance(v, float) and not math.isfinite(v) for v in ex.values()):
+            raise ValueError("Example numbers cannot be NaN or Infinity")
+        item: dict = {k: float(v) for k, v in ex.items() if _is_number(v)}
         if "curve" in ex:
             item["curve"] = clean_curve(ex["curve"])
         clean.append(item)
