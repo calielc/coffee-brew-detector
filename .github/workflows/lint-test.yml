@@ -17,4 +17,14 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest
+      # A drop under `fail_under` in pyproject.toml fails the job.
+      - run: pytest --cov --cov-report=term-missing --cov-report=xml
+      - name: Show the coverage
+        if: "!cancelled()"
+        run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
