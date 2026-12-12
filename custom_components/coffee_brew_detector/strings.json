@@ -69,7 +69,7 @@
       "no_name": "Give the profile a name."
     },
     "abort": {
-      "recording": "Recording {profile}. Do the action now; the Status sensor shows Recording until it is saved.",
+      "recording": "Recording {profile}. When the Status sensor shows Waiting for the action, do it; it shows Recording until the profile is saved.",
       "not_loaded": "The coffee maker is not loaded. Reload the integration and try again."
     }
   },
@@ -80,6 +80,8 @@
         "state": {
           "idle": "Idle",
           "detecting": "Detecting",
+          "waiting_for_idle": "Waiting for idle",
+          "waiting_for_wave": "Waiting for the action",
           "recording": "Recording",
           "paused": "Paused"
         }

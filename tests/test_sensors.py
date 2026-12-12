@@ -39,8 +39,12 @@ def test_the_status_follows_the_engine(engine):
     engine.detector.feed(1_000_000.0, 500.0)  # a wave is running
     assert status.native_value == "detecting"
     engine.record_profile("Cup", brewing=True)
-    assert status.native_value == "recording"
+    assert status.native_value == "waiting_for_idle"
     assert status.extra_state_attributes["recording_profile"] == "Cup"
+    engine.learning.phase = "waiting_for_wave"
+    assert status.native_value == "waiting_for_wave"
+    engine.learning.phase = "recording"
+    assert status.native_value == "recording"
     engine.cancel_record_profile()
     engine.set_detecting(False)
     assert status.native_value == "paused"

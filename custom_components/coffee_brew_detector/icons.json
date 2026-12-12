@@ -6,6 +6,8 @@
         "state": {
           "idle": "mdi:sleep",
           "detecting": "mdi:coffee-maker",
+          "waiting_for_idle": "mdi:timer-sand",
+          "waiting_for_wave": "mdi:gesture-tap",
           "recording": "mdi:record-circle-outline",
           "paused": "mdi:pause-circle-outline"
         }
