@@ -272,7 +272,7 @@ def test_status_sensor(engine):
     feed(engine, curve((35, IDLE), start=t))
     assert status.native_value == "idle"
     engine.record_profile("Cup", brewing=True)
-    assert status.native_value == "recording"
+    assert status.native_value == "waiting_for_idle"
     assert status.extra_state_attributes["recording_step"] == "waiting_for_idle"
     engine.set_detecting(False)
     assert status.native_value == "paused"

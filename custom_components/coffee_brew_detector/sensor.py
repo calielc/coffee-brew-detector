@@ -52,7 +52,7 @@ async def async_setup_entry(
 
 
 class StatusSensor(CoffeeEntity, SensorEntity):
-    """What the integration is doing: idle, detecting, recording or paused."""
+    """What the integration is doing: idle, detecting, a profile recording's step, or paused."""
 
     @property
     def native_value(self) -> str:
@@ -60,7 +60,7 @@ class StatusSensor(CoffeeEntity, SensorEntity):
         if not e.detecting:
             return "paused"
         if e.learning:
-            return "recording"
+            return e.learning.phase  # waiting_for_idle, waiting_for_wave or recording
         if e.detector.active:
             return "detecting"
         return "idle"

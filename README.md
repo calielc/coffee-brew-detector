@@ -189,8 +189,9 @@ Optional fields (the dialog has the same ones):
 | `min_power` | learned | A wave must peak at least this high (W) to be learned, and later to count as this profile. Without it, half the smallest peak of the profile's examples is used. |
 | `counters` | the profile's own counter, +1 | What one wave of this profile adds, per counter. See [Counters](#counters). |
 
-The **Status** sensor shows `recording` while it works, and its `recording_step`
-attribute shows `waiting_for_idle`, `waiting_for_wave` or `recording`. When it is done, a
+The **Status** sensor shows where it is: `waiting_for_idle` (the machine must be idle for a few
+seconds first), `waiting_for_wave` (do the action now) and `recording` (the action is running).
+Its `recording_step` attribute shows the same step. When it is done, a
 `coffee_brew_detector_record_profile` event reports `saved`, `timeout` (no action in
 time) or `cancelled`. To stop it early, press the **Cancel recording** button on the device,
 or call **Cancel profile recording** (`coffee_brew_detector.cancel_record_profile`).
@@ -440,7 +441,7 @@ Each coffee maker is one device with these entities:
 
 | Entity | Type | Description |
 | --- | --- | --- |
-| **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `recording` (a profile recording runs) or `paused` (detection is stopped). Attributes: `recording_profile` and `recording_step` while recording, `reading_source` (`plug` or `entity`), the learned idle level (`idle_max_w`), the start threshold (`start_threshold_w`) and the idle time that ends a wave (`quiet_s`). |
+| **Status** | Sensor | What the integration is doing: `idle`, `detecting` (a wave is in progress), `waiting_for_idle`, `waiting_for_wave` or `recording` (the three steps of a profile recording) or `paused` (detection is stopped). Attributes: `recording_profile` and `recording_step` while recording, `reading_source` (`plug` or `entity`), the learned idle level (`idle_max_w`), the start threshold (`start_threshold_w`) and the idle time that ends a wave (`quiet_s`). |
 | **Recent profile** | Sensor | The last recognised profile, for example `Cup`. It keeps showing it until another profile is recognised. While a wave runs, it changes as soon as only one profile can still fit it, often halfway through brewing; the final match at the end of the wave wins. Attributes: `level_bounds_w` (the learned watts between the power levels); `profiles`, with per profile `brewing`, `counters`, `examples`, `examples_with_curve`, `min_peak_w` and `level_seconds` (shortest and longest seconds per level); and the last wave: its profile (`last_wave_profile`, empty when it matched nothing), `match_distance` (0 is identical to an example, up to 1 is a match), `last_wave_level_seconds`, `last_wave_phase_fits` (the profiles its times fit), `started`, its features and its curve. |
 | **Current action** | Sensor | What the machine is doing now: `idle`, `starting` (a wave runs, nothing ruled out yet), `brewing` (only drinks are left), a profile name (only that one is left, for example `Power up` or `Cup`) or `unknown` (no profile does this). See [How it works](#how-it-works). Attributes: `candidates` (the profiles still left), `level` (the power level now) and `level_seconds` (seconds at each level so far). |
 | **Brewing** | Binary sensor | On while a drink is on its way: as soon as only drinks are left by their times per level, about 8 s into a drink. Off 5 s after the machine goes idle (short dips inside a cup keep it on), or as soon as only non-drinks (power-up, rinse) are left. Useful for occupancy or lights. |
