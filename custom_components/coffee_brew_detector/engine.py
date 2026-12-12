@@ -65,6 +65,8 @@ EARLY_CHECK_S = 2.0  # check the wave in progress at most this often (the check 
 BREWING_IDLE_OFF_S = 5.0  # Brewing turns off after this long idle (dips inside a cup are 2-4 s)
 IDLE_CONFIRM_S = 5.0  # record_profile: idle must hold this long before waiting for the wave
 DEFAULT_TIMEOUT_S = 60.0  # record_profile: give up when no wave starts within this time
+HOLD_AFTER_S = 2.0  # a power sensor that reports only changes: repeat its last reading after this long without one
+HOLD_MAX_S = 600.0  # ...but not for longer than this; a sensor silent that long is treated as gone
 
 PHASE_WAITING_FOR_IDLE = "waiting_for_idle"
 PHASE_WAITING_FOR_WAVE = "waiting_for_wave"
@@ -128,6 +130,7 @@ class CoffeeEngine:
         self._idle_since: float | None = None  # when the power last dropped below the start threshold
         self.learning: Learning | None = None
         self._last_watts: float | None = None  # the latest reading; the tick feeds it to learning
+        self._last_reading_ts: float | None = None  # when a sensor or plug last gave one (not a held repeat)
         self._last_idle_log: float | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
@@ -237,10 +240,12 @@ class CoffeeEngine:
             return
         state = event.data["new_state"]
         if state is None:
+            self._last_watts = None  # the sensor is gone: nothing to hold
             return
         try:
             watts = float(state.state)
         except ValueError:
+            self._last_watts = None  # unavailable or unknown: nothing to hold
             return
         self.sample(state.last_updated.timestamp(), watts)
 
@@ -253,6 +258,9 @@ class CoffeeEngine:
         if self.learning and self.learning.phase == PHASE_WAITING_FOR_IDLE and self._last_watts is not None:
             # A sensor that reports only changes sends nothing while the machine is idle: idle holds by the clock.
             self._learning_sample(now, self._last_watts)
+        if self._must_hold_reading(now):
+            # A sensor that reports only changes repeats nothing during a plateau: the power is still what it was.
+            self.sample(now, self._last_watts, held=True)
         if self._overdue_now() != self._overdue:  # a due day came
             self._overdue = self._overdue_now()
             self._notify()
@@ -262,13 +270,22 @@ class CoffeeEngine:
         else:
             self._recognise_early(now)
 
+    def _must_hold_reading(self, now: float) -> bool:
+        if self.source != "entity" or not self.detector.active:
+            return False
+        if self._last_watts is None or self._last_reading_ts is None:
+            return False
+        return HOLD_AFTER_S <= now - self._last_reading_ts <= HOLD_MAX_S
+
     @callback
-    def sample(self, ts: float, watts: float) -> None:
+    def sample(self, ts: float, watts: float, *, held: bool = False) -> None:
         if not self.detecting:
             if self.learning:
                 _LOGGER.debug("Sample %.1f W ignored: detection is off, so learning cannot progress", watts)
             return
         self._last_watts = watts
+        if not held:
+            self._last_reading_ts = ts
         was_active = self.detector.active
         for wave in (self.detector.flush(ts), self.detector.feed(ts, watts)):
             if wave:

@@ -841,3 +841,52 @@ def test_learning_gives_up_when_the_machine_never_gets_idle(engine):
     tick(engine, 1_000_030.0)
     assert engine.learning is None
     assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "timeout"
+
+
+def _plateau(engine):
+    """A wave at 1800 W that started at 1_000_000 s; the sensor then reports nothing more."""
+    engine._wave_done = MagicMock()
+    feed(engine, curve((6, IDLE), (4, 1800)))
+    assert engine.detector.active
+
+
+def test_a_flat_plateau_does_not_end_the_wave(engine):
+    _plateau(engine)
+    for second in range(1, 101):  # far longer than the quiet time, with no new reading
+        tick(engine, 1_000_010.0 + second)
+    assert engine.detector.active
+    engine._wave_done.assert_not_called()
+
+
+def test_the_wave_ends_when_the_power_really_drops(engine):
+    _plateau(engine)
+    for second in range(1, 41):
+        tick(engine, 1_000_010.0 + second)
+    engine.sample(1_000_050.0, IDLE)  # the sensor reports the drop
+    for second in range(51, 121):
+        tick(engine, 1_000_000.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+def test_an_unavailable_sensor_stops_the_holding(engine, state):
+    _plateau(engine)
+    engine._async_entity_changed(MagicMock(data={"new_state": MagicMock(state=state)}))
+    for second in range(1, 121):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+def test_a_sensor_silent_for_ten_minutes_is_not_held_forever(engine):
+    _plateau(engine)
+    for second in range(1, 700):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+def test_a_plug_that_stops_answering_is_not_held(engine):
+    _plateau(engine)
+    engine.source = "plug"
+    for second in range(1, 101):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
