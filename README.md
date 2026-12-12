@@ -310,7 +310,7 @@ data:
 ```
 
 A relative `file` is inside the Home Assistant config folder. Another folder must be in
-`allowlist_external_dirs`. The action returns:
+`allowlist_external_dirs`. The file must end in `.json`, and `.storage` is not allowed. The action returns:
 
 ```yaml
 format: coffee_brew_detector.profile
