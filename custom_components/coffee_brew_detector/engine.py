@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 import logging
+import math
 import time
 
 import aiohttp
@@ -97,7 +98,8 @@ class Learning:
     phase: str = PHASE_WAITING_FOR_IDLE
     idle_since: float | None = None
     idle_max_w: float = 0.0
-    deadline: float | None = None
+    deadline: float | None = None  # when to give up waiting for the wave
+    idle_deadline: float | None = None  # when to give up waiting for the machine to be idle
 
 
 class CoffeeEngine:
@@ -125,6 +127,7 @@ class CoffeeEngine:
         self._brewing_streak = 0
         self._idle_since: float | None = None  # when the power last dropped below the start threshold
         self.learning: Learning | None = None
+        self._last_watts: float | None = None  # the latest reading; the tick feeds it to learning
         self._last_idle_log: float | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
@@ -247,6 +250,9 @@ class CoffeeEngine:
             return
         now = time.time()
         self._check_timeout(now)
+        if self.learning and self.learning.phase == PHASE_WAITING_FOR_IDLE and self._last_watts is not None:
+            # A sensor that reports only changes sends nothing while the machine is idle: idle holds by the clock.
+            self._learning_sample(now, self._last_watts)
         if self._overdue_now() != self._overdue:  # a due day came
             self._overdue = self._overdue_now()
             self._notify()
@@ -262,6 +268,7 @@ class CoffeeEngine:
             if self.learning:
                 _LOGGER.debug("Sample %.1f W ignored: detection is off, so learning cannot progress", watts)
             return
+        self._last_watts = watts
         was_active = self.detector.active
         for wave in (self.detector.flush(ts), self.detector.feed(ts, watts)):
             if wave:
@@ -363,7 +370,7 @@ class CoffeeEngine:
     ) -> None:
         """Learn a profile: wait for idle, record the next wave, stop by itself.
 
-        timeout_s: how long to wait for the action once idle is confirmed.
+        timeout_s: how long to wait for the machine to be idle, and again for the action once it is.
         settle_s: how long the machine must be idle after the wave before it is saved.
         min_power_w: waves that peak lower are not learned, and later not counted as this profile.
         counters: what one wave adds, per counter (for example a double espresso:
@@ -378,6 +385,7 @@ class CoffeeEngine:
             self.detector.start_w,
         )
         self._last_idle_log = None
+        self._seed_last_watts()
         self.learning = Learning(
             profile=profile,
             brewing=brewing,
@@ -385,9 +393,22 @@ class CoffeeEngine:
             settle_s=settle_s,
             min_power_w=min_power_w,
             counters=counters,
+            idle_deadline=time.time() + timeout_s,
         )
         self._retune()
         self._notify()
+
+    def _seed_last_watts(self) -> None:
+        """Start from the power entity's current state: a sensor that reports only changes may not report again."""
+        state = self.hass.states.get(self.power_entity)
+        if state is None or not isinstance(state.state, str):
+            return
+        try:
+            watts = float(state.state)
+        except ValueError:
+            return
+        if math.isfinite(watts):
+            self._last_watts = watts
 
     def cancel_record_profile(self) -> bool:
         if self.learning is None:
@@ -430,7 +451,11 @@ class CoffeeEngine:
 
     def _check_timeout(self, now: float) -> None:
         learn = self.learning
-        if learn and learn.phase == PHASE_WAITING_FOR_WAVE and learn.deadline and now >= learn.deadline:
+        if not learn:
+            return
+        waiting_for_wave = learn.phase == PHASE_WAITING_FOR_WAVE and learn.deadline and now >= learn.deadline
+        waiting_for_idle = learn.phase == PHASE_WAITING_FOR_IDLE and learn.idle_deadline and now >= learn.idle_deadline
+        if waiting_for_wave or waiting_for_idle:
             self._finish_learning("timeout")
 
     def _learn(self, wave: Wave) -> None:

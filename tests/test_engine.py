@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -796,3 +797,47 @@ async def test_history_keeps_the_usual_start_level_without_quiet_edges(engine):
     history_engine(engine, [(0.0, 900.0), (20.0, 900.0), (21.0, 2.0)])
     result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=2), brewing=True)
     assert result["idle_level_w"] is None and result["start_level_w"] == engine.detector.start_w
+
+
+# ---- a sensor that reports only changes (a generic Zigbee plug) ----------------------------------------
+
+
+def _at(t):
+    return patch("custom_components.coffee_brew_detector.engine.time.time", return_value=t)
+
+
+def test_learning_confirms_idle_by_the_clock_when_the_sensor_sends_nothing_more(engine):
+    engine.record_profile("Cup", brewing=True)
+    engine.sample(1_000_000.0, 0.0)  # the one reading; an unchanged value sends no event
+    assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
+    for second in range(1, 7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
+
+
+def test_learning_starts_from_the_current_state_of_the_power_entity(engine):
+    engine.hass.states.get.return_value = SimpleNamespace(state="0.0")
+    engine.record_profile("Cup", brewing=True)
+    for second in range(7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
+
+
+@pytest.mark.parametrize("state", [None, SimpleNamespace(state="unavailable"), SimpleNamespace(state="nan")])
+def test_learning_ignores_a_power_state_that_is_not_a_number(engine, state):
+    engine.hass.states.get.return_value = state
+    engine.record_profile("Cup", brewing=True)
+    for second in range(7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
+
+
+def test_learning_gives_up_when_the_machine_never_gets_idle(engine):
+    with _at(1_000_000.0):
+        engine.record_profile("Cup", brewing=True, timeout_s=30)
+    engine.sample(1_000_000.0, 900.0)  # still heating
+    tick(engine, 1_000_029.0)
+    assert engine.learning is not None
+    tick(engine, 1_000_030.0)
+    assert engine.learning is None
+    assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "timeout"

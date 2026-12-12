@@ -184,7 +184,7 @@ Optional fields (the dialog has the same ones):
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `timeout` | `60` s | How long to wait for the action once the machine is idle. |
+| `timeout` | `60` s | How long to wait for the machine to be idle, and again for the action once it is. |
 | `settle_time` | `30` s | How long the machine must be idle after the action before the wave is saved. Use more for an action with long pauses. Saved with the profile, so normal detection waits as long. |
 | `min_power` | learned | A wave must peak at least this high (W) to be learned, and later to count as this profile. Without it, half the smallest peak of the profile's examples is used. |
 | `counters` | the profile's own counter, +1 | What one wave of this profile adds, per counter. See [Counters](#counters). |
