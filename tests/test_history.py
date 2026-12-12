@@ -96,7 +96,7 @@ def test_a_real_wave_from_coarse_history_still_matches_its_profile():
     import json
     from pathlib import Path
 
-    real = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text())["waves"]
+    real = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text(encoding="utf-8"))["waves"]
     cup = Profile("Cup", True, [{"curve": real["cup_morning"], "peak_w": 1300.0}])
     live = real["cup_long"]
     # the recorder keeps a reading about once per 1.5 s, and only when the value changed

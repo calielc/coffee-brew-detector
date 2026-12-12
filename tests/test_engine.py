@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -406,9 +407,11 @@ def test_brewing_stays_off_for_a_non_drink(engine):
     t = feed(engine, curve((15, 1800), start=t))
     t = feed(engine, curve((35, IDLE), start=t))
     t = feed(engine, curve((300, IDLE), start=t))
+    assert "Power up" in engine.profiles  # learned, so the second run below is matched to it
     for ts, watts in curve((15, 1800), start=t):
         engine.sample(ts, watts)
         tick(engine, ts)
+        assert engine.detector.active
         assert not engine.brewing
 
 
@@ -794,3 +797,121 @@ async def test_history_keeps_the_usual_start_level_without_quiet_edges(engine):
     history_engine(engine, [(0.0, 900.0), (20.0, 900.0), (21.0, 2.0)])
     result = await engine.async_import_from_history("Cup", START, START + timedelta(minutes=2), brewing=True)
     assert result["idle_level_w"] is None and result["start_level_w"] == engine.detector.start_w
+
+
+# ---- a sensor that reports only changes (a generic Zigbee plug) ----------------------------------------
+
+
+def _at(t):
+    return patch("custom_components.coffee_brew_detector.engine.time.time", return_value=t)
+
+
+def test_learning_confirms_idle_by_the_clock_when_the_sensor_sends_nothing_more(engine):
+    engine.record_profile("Cup", brewing=True)
+    engine.sample(1_000_000.0, 0.0)  # the one reading; an unchanged value sends no event
+    assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
+    for second in range(1, 7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
+
+
+def test_learning_starts_from_the_current_state_of_the_power_entity(engine):
+    engine.hass.states.get.return_value = SimpleNamespace(state="0.0")
+    engine.record_profile("Cup", brewing=True)
+    for second in range(7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_WAVE
+
+
+@pytest.mark.parametrize("state", [None, SimpleNamespace(state="unavailable"), SimpleNamespace(state="nan")])
+def test_learning_ignores_a_power_state_that_is_not_a_number(engine, state):
+    engine.hass.states.get.return_value = state
+    engine.record_profile("Cup", brewing=True)
+    for second in range(7):
+        tick(engine, 1_000_000.0 + second)
+    assert engine.learning.phase == PHASE_WAITING_FOR_IDLE
+
+
+def test_learning_gives_up_when_the_machine_never_gets_idle(engine):
+    with _at(1_000_000.0):
+        engine.record_profile("Cup", brewing=True, timeout_s=30)
+    engine.sample(1_000_000.0, 900.0)  # still heating
+    tick(engine, 1_000_029.0)
+    assert engine.learning is not None
+    tick(engine, 1_000_030.0)
+    assert engine.learning is None
+    assert events(engine, RECORD_PROFILE_EVENT)[0]["result"] == "timeout"
+
+
+def _plateau(engine):
+    """A wave at 1800 W that started at 1_000_000 s; the sensor then reports nothing more."""
+    engine._wave_done = MagicMock()
+    feed(engine, curve((6, IDLE), (4, 1800)))
+    assert engine.detector.active
+
+
+def test_a_flat_plateau_does_not_end_the_wave(engine):
+    _plateau(engine)
+    for second in range(1, 101):  # far longer than the quiet time, with no new reading
+        tick(engine, 1_000_010.0 + second)
+    assert engine.detector.active
+    engine._wave_done.assert_not_called()
+
+
+def test_the_wave_ends_when_the_power_really_drops(engine):
+    _plateau(engine)
+    for second in range(1, 41):
+        tick(engine, 1_000_010.0 + second)
+    engine.sample(1_000_050.0, IDLE)  # the sensor reports the drop
+    for second in range(51, 121):
+        tick(engine, 1_000_000.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+def test_an_unavailable_sensor_stops_the_holding(engine, state):
+    _plateau(engine)
+    engine._async_entity_changed(MagicMock(data={"new_state": MagicMock(state=state)}))
+    for second in range(1, 121):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+def test_a_sensor_silent_for_ten_minutes_is_not_held_forever(engine):
+    _plateau(engine)
+    for second in range(1, 700):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+def test_a_plug_that_stops_answering_is_not_held(engine):
+    _plateau(engine)
+    engine.source = "plug"
+    for second in range(1, 101):
+        tick(engine, 1_000_010.0 + second)
+    engine._wave_done.assert_called_once()
+
+
+async def test_a_pause_lasts_through_a_restart(engine):
+    engine.set_detecting(False)
+    saved = engine._data()
+    assert saved["detecting"] is False
+    engine._store.async_load = AsyncMock(return_value=saved)
+    with (
+        patch("custom_components.coffee_brew_detector.engine.async_track_time_interval"),
+        patch("custom_components.coffee_brew_detector.engine.async_track_state_change_event"),
+    ):
+        await engine.async_start()
+    assert engine.detecting is False
+    engine.set_detecting(True)
+    assert engine._data()["detecting"] is True
+
+
+async def test_data_saved_before_the_pause_was_kept_means_detecting(engine):
+    engine._store.async_load = AsyncMock(return_value={"profiles": {}})
+    with (
+        patch("custom_components.coffee_brew_detector.engine.async_track_time_interval"),
+        patch("custom_components.coffee_brew_detector.engine.async_track_state_change_event"),
+    ):
+        await engine.async_start()
+    assert engine.detecting is True

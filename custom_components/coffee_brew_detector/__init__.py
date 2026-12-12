@@ -233,6 +233,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(
                 f"{full} is not an allowed path: it must be inside the config folder or in allowlist_external_dirs"
             )
+        if full.suffix.lower() != ".json":
+            raise ServiceValidationError(f"{full} is not a .json file")
+        if full.resolve().is_relative_to(Path(hass.config.path(".storage")).resolve()):
+            raise ServiceValidationError(f"{full} is in .storage, where Home Assistant keeps its own data")
         return full
 
     async def export_to_file(call: ServiceCall) -> ServiceResponse:

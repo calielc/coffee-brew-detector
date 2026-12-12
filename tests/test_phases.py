@@ -10,7 +10,7 @@ import pytest
 
 from detector import Profile, Wave, classify, early_verdict, wave_features
 
-REAL = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text())["waves"]
+REAL = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text(encoding="utf-8"))["waves"]
 FLOOR = 10.0
 EXAMPLES = {
     "Power up": [REAL["power_up_warm"], REAL["power_up_cold"]],

@@ -184,7 +184,7 @@ Optional fields (the dialog has the same ones):
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `timeout` | `60` s | How long to wait for the action once the machine is idle. |
+| `timeout` | `60` s | How long to wait for the machine to be idle, and again for the action once it is. |
 | `settle_time` | `30` s | How long the machine must be idle after the action before the wave is saved. Use more for an action with long pauses. Saved with the profile, so normal detection waits as long. |
 | `min_power` | learned | A wave must peak at least this high (W) to be learned, and later to count as this profile. Without it, half the smallest peak of the profile's examples is used. |
 | `counters` | the profile's own counter, +1 | What one wave of this profile adds, per counter. See [Counters](#counters). |
@@ -310,7 +310,7 @@ data:
 ```
 
 A relative `file` is inside the Home Assistant config folder. Another folder must be in
-`allowlist_external_dirs`. The action returns:
+`allowlist_external_dirs`. The file must end in `.json`, and `.storage` is not allowed. The action returns:
 
 ```yaml
 format: coffee_brew_detector.profile
@@ -472,7 +472,7 @@ one coffee maker.
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counters that no other profile adds to. With `keep_counter: true` the counters and their counts stay. |
 | `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
 | `start_detection` | | Resume detection. The same as turning the **Detection** switch on. |
-| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. The same as turning the **Detection** switch off. |
+| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. The pause lasts through a restart. A running profile recording is cancelled. The same as turning the **Detection** switch off. |
 
 ## Events
 

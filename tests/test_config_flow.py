@@ -110,7 +110,13 @@ def test_the_options_flow_belongs_to_the_entry():
 
 @pytest.mark.parametrize(
     ("outcome", "expected"),
-    [(12.0, True), (KeyError("power"), False), (TimeoutError(), False), (aiohttp.ClientError(), False)],
+    [
+        (12.0, True),
+        (KeyError("power"), False),
+        (TypeError("null"), False),
+        (TimeoutError(), False),
+        (aiohttp.ClientError(), False),
+    ],
 )
 async def test_a_plug_is_ok_when_it_answers_with_a_power_reading(outcome, expected):
     reader = AsyncMock(side_effect=outcome) if isinstance(outcome, Exception) else AsyncMock(return_value=outcome)

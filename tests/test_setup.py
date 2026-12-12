@@ -25,7 +25,7 @@ async def test_every_action_in_services_yaml_is_registered():
     hass.services = create_autospec(ServiceRegistry, instance=True)  # wrong arguments raise TypeError
     assert await async_setup(hass, {}) is True
     registered = {c.args[1] for c in hass.services.async_register.call_args_list if c.args[0] == DOMAIN}
-    documented = set(re.findall(r"(?m)^([a-z_]+):", SERVICES_YAML.read_text()))
+    documented = set(re.findall(r"(?m)^([a-z_]+):", SERVICES_YAML.read_text(encoding="utf-8")))
     assert registered == documented
 
 
@@ -66,7 +66,7 @@ async def test_export_to_file_writes_the_profile_and_still_returns_it(tmp_path):
     registered = await _register(_handlers(tmp_path, engine))
     result = await _call(registered, "export_to_file", profile="Cup", file="coffee/cup.json")
     assert result["name"] == "Cup"
-    assert json.loads((tmp_path / "coffee" / "cup.json").read_text())["name"] == "Cup"
+    assert json.loads((tmp_path / "coffee" / "cup.json").read_text(encoding="utf-8"))["name"] == "Cup"
     assert await _call(registered, "export_to_file", profile="Cup") == result  # no file: only returned
 
 
@@ -129,5 +129,5 @@ async def test_import_from_history_converts_the_range_to_utc_and_passes_it_on(tm
         registered, "import_from_history", profile="Cup", start="2026-12-08 09:05:30", end="2026-12-08 09:07:10"
     )
     args, kwargs = engine.async_import_from_history.call_args
-    assert args[0] == "Cup" and args[1].tzinfo is not None and args[2] - args[1] == timedelta(seconds=100)
+    assert args[0] == "Cup" and args[1].utcoffset() == timedelta(0) and args[2] - args[1] == timedelta(seconds=100)
     assert kwargs["preview"] is True and kwargs["add_counts"] is False

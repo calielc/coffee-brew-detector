@@ -203,3 +203,19 @@ async def test_unload_saves_the_engine_only_when_the_platforms_unloaded(unloaded
     entry = MagicMock(runtime_data=engine)
     assert await async_unload_entry(hass, entry) is unloaded
     assert engine.async_stop.await_count == int(unloaded)
+
+
+@pytest.mark.parametrize("file", ["configuration.yaml", "secrets.yaml", "cup", ".storage/auth", ".storage/cup.json"])
+async def test_export_and_import_refuse_files_that_are_not_a_json_export(tmp_path, file):
+    engine = MagicMock()
+    engine.export_profile.return_value = {"name": "Cup"}
+    hass = _hass(engine)
+    hass.config.path = lambda p: str(tmp_path / p)
+    hass.config.is_allowed_path = lambda p: True
+    (tmp_path / "configuration.yaml").write_text("keep me")
+    registered = await _register(hass)
+    for action, data in (("export_to_file", {"profile": "Cup"}), ("import_from_file", {})):
+        with pytest.raises(ServiceValidationError, match=r"not a \.json file|in \.storage"):
+            await _call(registered, action, file=file, **data)
+    assert (tmp_path / "configuration.yaml").read_text() == "keep me"
+    engine.import_profile.assert_not_called()
