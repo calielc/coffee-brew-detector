@@ -406,9 +406,11 @@ def test_brewing_stays_off_for_a_non_drink(engine):
     t = feed(engine, curve((15, 1800), start=t))
     t = feed(engine, curve((35, IDLE), start=t))
     t = feed(engine, curve((300, IDLE), start=t))
+    assert "Power up" in engine.profiles  # learned, so the second run below is matched to it
     for ts, watts in curve((15, 1800), start=t):
         engine.sample(ts, watts)
         tick(engine, ts)
+        assert engine.detector.active
         assert not engine.brewing
 
 

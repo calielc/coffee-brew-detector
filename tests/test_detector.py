@@ -146,7 +146,7 @@ def test_far_wave_is_unknown():
     (cup,) = run(curve((10, IDLE), (40, 1300), (40, IDLE)))
     match(cup, {"Rinsing off": rinse})
     assert cup.profile is None
-    assert cup.distance is None or cup.distance > 1
+    assert cup.distance == pytest.approx(4.603, abs=0.01)
 
 
 def test_no_profiles_means_unknown():
@@ -238,7 +238,7 @@ def test_match_prefers_curves_and_falls_back_to_features():
         assert wave.distance == 0
 
 
-REAL = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text())["waves"]
+REAL = json.loads((Path(__file__).parent / "fixtures" / "real_waves.json").read_text(encoding="utf-8"))["waves"]
 
 
 @pytest.mark.parametrize(

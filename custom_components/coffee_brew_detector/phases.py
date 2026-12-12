@@ -198,7 +198,3 @@ def fits(model: PhaseModel, curve: list[list[float]]) -> list[str]:
         and t.top in first
         and all(s >= t.low[lvl] - slack(t.low[lvl]) for lvl, s in enumerate(seconds) if lvl)
     ]
-
-
-def level_now(model: PhaseModel, curve: list[list[float]]) -> int:
-    return model.level(curve[-1][1]) if curve else 0

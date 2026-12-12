@@ -17,7 +17,7 @@ body:
     id: plug
     attributes:
       label: Smart plug
-      description: Brand and model of the plug, and whether the Profile sensor shows `plug` or `entity` as reading source.
+      description: Brand and model of the plug, and whether the Status sensor shows `plug` or `entity` as reading source.
     validations:
       required: true
   - type: textarea
