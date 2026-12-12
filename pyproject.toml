@@ -13,3 +13,13 @@ known-first-party = ["custom_components", "detector", "conftest"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["custom_components"]
+branch = true
+
+[tool.coverage.report]
+# The bar: a drop under it fails the build. Measured 97 % (lines and branches) on 2026-12-12.
+fail_under = 85
+show_missing = true
+skip_covered = true
