@@ -125,6 +125,7 @@ class CoffeeEngine:
         self._brewing_streak = 0
         self._idle_since: float | None = None  # when the power last dropped below the start threshold
         self.learning: Learning | None = None
+        self._last_idle_log: float | None = None
         self.source = "entity"
         self._listeners: list[Callable[[], None]] = []
         self._profile_listeners: list[Callable[[str], None]] = []
@@ -258,6 +259,8 @@ class CoffeeEngine:
     @callback
     def sample(self, ts: float, watts: float) -> None:
         if not self.detecting:
+            if self.learning:
+                _LOGGER.debug("Sample %.1f W ignored: detection is off, so learning cannot progress", watts)
             return
         was_active = self.detector.active
         for wave in (self.detector.flush(ts), self.detector.feed(ts, watts)):
@@ -366,6 +369,15 @@ class CoffeeEngine:
         counters: what one wave adds, per counter (for example a double espresso:
         {"Espresso": 2}); None keeps an existing profile's counters, or {profile: 1}.
         """
+        _LOGGER.debug(
+            "Learning '%s' started (brewing=%s, timeout %ss, detecting=%s, start threshold %.1f W)",
+            profile,
+            brewing,
+            timeout_s,
+            self.detecting,
+            self.detector.start_w,
+        )
+        self._last_idle_log = None
         self.learning = Learning(
             profile=profile,
             brewing=brewing,
@@ -387,6 +399,15 @@ class CoffeeEngine:
         learn = self.learning
         if learn.phase == PHASE_WAITING_FOR_IDLE:
             if self.detector.active or watts >= max(START_W, self.detector.start_w):
+                if learn.idle_since is not None or self._last_idle_log is None:
+                    _LOGGER.debug(
+                        "Learning '%s': waiting for idle, %.1f W is not idle (needs < %.1f W for %ss)",
+                        learn.profile,
+                        watts,
+                        max(START_W, self.detector.start_w),
+                        IDLE_CONFIRM_S,
+                    )
+                    self._last_idle_log = ts
                 learn.idle_since, learn.idle_max_w = None, 0.0
                 return
             learn.idle_since = learn.idle_since or ts
@@ -394,9 +415,16 @@ class CoffeeEngine:
             if ts - learn.idle_since >= IDLE_CONFIRM_S:
                 self.idle_max_w = learn.idle_max_w
                 self._retune()
+                _LOGGER.debug(
+                    "Learning '%s': idle confirmed at %.1f W, waiting up to %ss for the wave",
+                    learn.profile,
+                    learn.idle_max_w,
+                    learn.timeout_s,
+                )
                 learn.phase, learn.deadline = PHASE_WAITING_FOR_WAVE, ts + learn.timeout_s
                 self._notify()
         elif learn.phase == PHASE_WAITING_FOR_WAVE and self.detector.active:
+            _LOGGER.debug("Learning '%s': wave started at %.1f W, recording", learn.profile, watts)
             learn.phase = PHASE_RECORDING
             self._notify()
 
@@ -427,6 +455,7 @@ class CoffeeEngine:
 
     def _finish_learning(self, result: str, wave: Wave | None = None) -> None:
         learn, self.learning = self.learning, None
+        _LOGGER.debug("Learning '%s' finished: %s (phase was %s)", learn.profile, result, learn.phase)
         data = {"entry_id": self.entry.entry_id, "profile": learn.profile, "result": result}
         if wave is not None:
             data |= {"examples": len(self.profiles[learn.profile].examples), "features": dict(wave.features)}
