@@ -194,6 +194,7 @@ class CoffeeEngine:
         self.counts_total = stored.get("counts_total", {})
         self.idle_max_w = stored.get("idle_max_w")
         self.current_profile = stored.get("current_profile")
+        self.detecting = stored.get("detecting", True)
         self.tasks = load_tasks(stored.get("maintenance"))
         self._overdue = self._overdue_now()
         if self.waves:
@@ -900,6 +901,7 @@ class CoffeeEngine:
             if self.learning:
                 self._finish_learning("cancelled")
             self.detector = self._new_detector()
+        self._save()  # a pause lasts through a restart or a reload
         self._notify()
 
     # ---- storage ---------------------------------------------------------
@@ -911,6 +913,7 @@ class CoffeeEngine:
             "counts_total": self.counts_total,
             "idle_max_w": self.idle_max_w,
             "current_profile": self.current_profile,
+            "detecting": self.detecting,
             "maintenance": {name: t.as_dict() for name, t in self.tasks.items()},
         }
 

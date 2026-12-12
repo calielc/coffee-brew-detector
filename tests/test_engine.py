@@ -890,3 +890,28 @@ def test_a_plug_that_stops_answering_is_not_held(engine):
     for second in range(1, 101):
         tick(engine, 1_000_010.0 + second)
     engine._wave_done.assert_called_once()
+
+
+async def test_a_pause_lasts_through_a_restart(engine):
+    engine.set_detecting(False)
+    saved = engine._data()
+    assert saved["detecting"] is False
+    engine._store.async_load = AsyncMock(return_value=saved)
+    with (
+        patch("custom_components.coffee_brew_detector.engine.async_track_time_interval"),
+        patch("custom_components.coffee_brew_detector.engine.async_track_state_change_event"),
+    ):
+        await engine.async_start()
+    assert engine.detecting is False
+    engine.set_detecting(True)
+    assert engine._data()["detecting"] is True
+
+
+async def test_data_saved_before_the_pause_was_kept_means_detecting(engine):
+    engine._store.async_load = AsyncMock(return_value={"profiles": {}})
+    with (
+        patch("custom_components.coffee_brew_detector.engine.async_track_time_interval"),
+        patch("custom_components.coffee_brew_detector.engine.async_track_state_change_event"),
+    ):
+        await engine.async_start()
+    assert engine.detecting is True

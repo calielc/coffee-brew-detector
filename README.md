@@ -472,7 +472,7 @@ one coffee maker.
 | `delete_profile` | `profile`, `keep_counter` (optional) | Forget a profile and its examples, and remove its counters that no other profile adds to. With `keep_counter: true` the counters and their counts stay. |
 | `mark_done` | `task` (`filter` or `descale`), `date` (optional) | The filter was replaced or the machine descaled, today or on `date`. Returns the last done and due dates. |
 | `start_detection` | | Resume detection. The same as turning the **Detection** switch on. |
-| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. A running profile recording is cancelled. The same as turning the **Detection** switch off. |
+| `stop_detection` | | Pause detection, for example while descaling. Nothing is counted until it is resumed. The pause lasts through a restart. A running profile recording is cancelled. The same as turning the **Detection** switch off. |
 
 ## Events
 
